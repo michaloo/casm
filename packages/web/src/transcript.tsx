@@ -4,7 +4,6 @@ import {
   memo,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -274,28 +273,17 @@ function rememberToggle(id: string, expansion: Record<string, boolean>) {
       expansion[id] = !e.currentTarget.open;
   };
 }
-// A running command's newest output, kept scrolled to its end unless the
-// reader scrolls up. Its height is fixed, so arriving lines don't move the
-// transcript.
-function LiveOutput({ text }: { text: string }) {
-  const pre = useRef<HTMLPreElement>(null);
-  const pinned = useRef(true);
-  useLayoutEffect(() => {
-    if (pre.current && pinned.current) pre.current.scrollTop = pre.current.scrollHeight;
-  }, [text]);
-  return (
-    <div className="tool-live">
-      <pre
-        ref={pre}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
-        }}
-      >
-        {text}
-      </pre>
-    </div>
-  );
+// The last lines a folded running command printed, as a terminal shows them:
+// a carriage return redraws its line. They sit in the card's header row, so
+// the card stays one compact box and grows only to their height.
+const LIVE_LINES = 3;
+function liveTail(text: string): string {
+  return text
+    .replace(/\s+$/, "")
+    .split("\n")
+    .slice(-LIVE_LINES)
+    .map((line) => line.split("\r").filter(Boolean).pop() ?? "")
+    .join("\n");
 }
 // Output of a tool that has run for a second; quicker ones just finish.
 function useLiveOutput(item: Extract<Item, { kind: "tool" }>, time?: ToolTime): string {
@@ -307,7 +295,7 @@ function useLiveOutput(item: Extract<Item, { kind: "tool" }>, time?: ToolTime): 
     const timer = setTimeout(() => setSettled(true), Math.max(0, 1000 - (time ? Date.now() - time.start : 0)));
     return () => clearTimeout(timer);
   }, [running, time?.start]);
-  return running && settled && item.output ? outputTail(item.output, 4000) : "";
+  return running && settled && item.output ? liveTail(outputTail(item.output, 4000)) : "";
 }
 function ToolRow({
   item,
@@ -351,6 +339,11 @@ function ToolRow({
             {summary}
           </span>
           <ToolStatus status={item.status} time={time} />
+          {live && !open && (
+            <span className="tool-live" aria-hidden="true">
+              {live}
+            </span>
+          )}
         </summary>
         {open && (
           <div className="tool-body" ref={body}>
@@ -382,7 +375,6 @@ function ToolRow({
           </div>
         )}
       </details>
-      {live && !open && <LiveOutput text={live} />}
     </div>
   );
 }

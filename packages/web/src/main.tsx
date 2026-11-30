@@ -405,6 +405,8 @@ function App() {
   function inspectProject(h: Host, a: Agent) {
     return visibleProjects.has(projectKey(h.id, a.projectId));
   }
+  // Pages of 40 items a sidebar row reads to find its latest message.
+  const TAIL_PAGES = 3;
   async function sampleTail(h: Host, a: Agent, r: Rpc, force = false) {
     const visible = inspectProject(h, a);
     if (a.archivedAt || (!visible && a.status !== "idle") || chats.get(key(h.id, a.id))?.loading) return;
@@ -418,14 +420,17 @@ function App() {
       let before: number | undefined;
       let reply: Item | undefined;
       let messageAt = 0;
-      do {
+      // A few pages at most: transcripts without message times (some providers
+      // replay history without them) would otherwise be read to the start.
+      // Without a time the row keeps its creation order (agentActivity).
+      for (let page = 0; page < TAIL_PAGES && r.open; page++) {
         const result = await r.call("agent.history", { id: a.id, limit: 40, ...(before !== undefined ? { before } : {}) }, h.id);
         if (rpc.current !== r || tailReads.get(id) !== request) return;
         messageAt = Math.max(messageAt, lastMessageTime(result.items));
         if (trackUnread) reply ??= result.items.findLast(item => item.kind === "assistant" && !!item.text.trim());
         if ((messageAt && (!trackUnread || reply)) || result.start === 0 || result.start === before) break;
         before = result.start;
-      } while (r.open);
+      }
       tailChecked.set(id, Date.now());
       const reading = isReading(h.id, a.id);
       setSignals(old => ({ ...old, [id]: sampleSignal(old[id], a, reply, reading, { messageAt, trackUnread }) }));

@@ -22,7 +22,7 @@ export function applyProviderDefaults(defaults: AgentConfig, selected: AgentConf
 export function defaultProvider(home: string): ProviderId {
   try {
     const value = JSON.parse(readFileSync(join(home, "config.json"), "utf8"))?.defaultProvider;
-    if (["codex", "claude", "pi", "opencode"].includes(value)) return value;
+    if (["codex", "claude", "pi", "opencode", "cursor"].includes(value)) return value;
   } catch { /* Preserve the default for hosts without this setting. */ }
   return "claude";
 }

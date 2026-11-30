@@ -20,7 +20,9 @@
 // starts the next native turn as soon as the running one ends, within the same
 // casm turn. User shell commands run in the agent's folder here; their output
 // reaches the model with the next prompt.
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import spawn from "cross-spawn";
+import { shellCommand, stopProcess } from "../platform.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -335,7 +337,7 @@ export class AcpProcess {
   onExit: (error?: string) => void = () => {};
 
   constructor(cwd: string, env?: Record<string, string>) {
-    this.proc = spawn(cursorBin(), cursorArgs(), { cwd, env: providerEnv(env), stdio: ["pipe", "pipe", "pipe"] });
+    this.proc = spawn(cursorBin(), cursorArgs(), { cwd, env: providerEnv(env), windowsHide: true, stdio: ["pipe", "pipe", "pipe"] }) as ChildProcessWithoutNullStreams;
     this.proc.stdout.setEncoding("utf8");
     this.proc.stdout.on("data", (c: string) => this.read(c));
     this.proc.stderr.setEncoding("utf8");
@@ -441,7 +443,7 @@ export class AcpProcess {
     if (this.exited) return;
     const exited = new Promise<void>((r) => this.proc.once("exit", () => r()));
     this.proc.stdin.end();
-    const timer = setTimeout(() => this.proc.kill("SIGTERM"), 3000);
+    const timer = setTimeout(() => stopProcess(this.proc), 3000);
     await exited;
     clearTimeout(timer);
   }
@@ -539,7 +541,7 @@ class CursorSession implements ProviderSession {
     // A session that fails to open is closed: the next message opens a new one.
     this.ready.catch((e: Error) => {
       openError = e.message;
-      this.acp.proc.kill("SIGTERM");
+      stopProcess(this.acp.proc);
     });
   }
 
@@ -594,7 +596,7 @@ class CursorSession implements ProviderSession {
   }
 
   // The transcript as Cursor replayed it on load plus what this session saw.
-  history(): Item[] {
+  transcriptItems(): Item[] {
     return this.transcript.values();
   }
 
@@ -789,8 +791,8 @@ class CursorSession implements ProviderSession {
     this.turnAbort = new AbortController();
     this.transcript.add(item);
     this.opts.emit({ type: "item", item });
-    const [bin, args] = process.platform === "win32" ? ["powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command]] : [process.env.SHELL || "/bin/bash", ["-c", command]];
-    const proc = spawn(bin, args, { cwd: this.opts.cwd, env: providerEnv(this.opts.config.env), stdio: ["ignore", "pipe", "pipe"] });
+    const [bin, args] = shellCommand(command);
+    const proc = spawn(bin, args, { cwd: this.opts.cwd, env: providerEnv(this.opts.config.env), windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     this.shellProc = proc;
     let output = "";
     const append = (c: Buffer) => {
@@ -820,7 +822,7 @@ class CursorSession implements ProviderSession {
     this.dropQueued("interrupted before the message was sent");
     this.turnAbort.abort();
     if (this.shellProc) {
-      this.shellProc.kill("SIGTERM");
+      stopProcess(this.shellProc);
       return;
     }
     if (this.sessionId) this.acp.notify("session/cancel", { sessionId: this.sessionId });
@@ -828,7 +830,7 @@ class CursorSession implements ProviderSession {
 
   async close() {
     if (this.sessionId && liveSessions.get(this.sessionId) === this) liveSessions.delete(this.sessionId);
-    this.shellProc?.kill("SIGTERM");
+    if (this.shellProc) stopProcess(this.shellProc);
     await this.acp.close();
   }
 }
@@ -839,7 +841,7 @@ export function cursorProvider(): Provider {
     open: (opts) => new CursorSession(opts),
     async history(sessionId, cwd, context) {
       const live = liveSessions.get(sessionId);
-      if (live) return live.history();
+      if (live) return live.transcriptItems();
       const key = historyKey(sessionId, cwd, context);
       const now = Date.now();
       for (const [k, v] of historyCache) if (now - v.at > HISTORY_TTL_MS) historyCache.delete(k);

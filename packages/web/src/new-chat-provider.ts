@@ -1,7 +1,7 @@
 import type { ProviderId } from "@casm/protocol";
 export const newChatProviders: { id: ProviderId; label: string }[] = [
   { id: "codex", label: "Codex (OpenAI)" }, { id: "claude", label: "Claude" },
-  { id: "opencode", label: "OpenCode" }, { id: "pi", label: "Pi" },
+  { id: "cursor", label: "Cursor" }, { id: "opencode", label: "OpenCode" }, { id: "pi", label: "Pi" },
 ];
 export function readNewChatProvider(storage: Pick<Storage, "getItem">): ProviderId {
   try {

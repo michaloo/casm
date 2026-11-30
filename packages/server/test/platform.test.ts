@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { spawn as nodeSpawn } from "node:child_process";
 import { once } from "node:events";
 import spawn from "cross-spawn";
-import { findExecutable, shellCommand, killProcessTree, codexExecutable } from "../src/platform.ts";
+import { findExecutable, shellCommand, killProcessTree, codexExecutable, providerInstalled } from "../src/platform.ts";
 import { searchFiles } from "../src/fs-search.ts";
 
 test("desktop discovery skips incomplete updates and rechecks bundles on every launch", () => {
@@ -33,6 +33,25 @@ test("desktop discovery skips incomplete updates and rechecks bundles on every l
     assert.equal(codexExecutable({ CASM_CODEX_PATH: "custom" }), "custom");
     assert.equal(codexExecutable({}), "codex");
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("Codex counts as installed with only CASM_CODEX_BIN_DIR set, once a bundle is complete", () => {
+  const root = mkdtempSync(join(tmpdir(), "casm desktop detect "));
+  const env = { CASM_CODEX_BIN_DIR: root, PATH: "" };
+  const onPath = mkdtempSync(join(tmpdir(), "casm codex path "));
+  writeFileSync(join(onPath, process.platform === "win32" ? "codex.exe" : "codex"), "test", { mode: 0o755 });
+  try {
+    assert.equal(providerInstalled("codex", env), false);
+    // An incomplete bundle wins over PATH and CASM_CODEX_PATH, as at launch.
+    assert.equal(providerInstalled("codex", { ...env, PATH: onPath, CASM_CODEX_PATH: "codex" }), false);
+    mkdirSync(join(root, "v1"));
+    writeFileSync(join(root, "v1", "codex.exe"), "test");
+    assert.equal(providerInstalled("codex", env), false);
+    writeFileSync(join(root, "v1", "codex-code-mode-host.exe"), "test");
+    assert.equal(providerInstalled("codex", env), true);
+    assert.equal(providerInstalled("claude", { CASM_CLAUDE_PATH: "custom", PATH: "" }), true);
+    assert.equal(providerInstalled("claude", { PATH: "" }), false);
+  } finally { rmSync(root, { recursive: true, force: true }); rmSync(onPath, { recursive: true, force: true }); }
 });
 
 test("program discovery handles spaces, missing programs and Windows PATHEXT", () => {

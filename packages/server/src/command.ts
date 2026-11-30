@@ -10,7 +10,7 @@ import { parseArgs } from "node:util";
 import { Store } from "./db.ts";
 import { startServer } from "./server.ts";
 import { PeerPool, verifyPeer } from "./peers.ts";
-import { findExecutable } from "./platform.ts";
+import { providerInstalled } from "./platform.ts";
 import { claudeProvider } from "./providers/claude.ts";
 import { codexProvider } from "./providers/codex.ts";
 import { opencodeProvider } from "./providers/opencode.ts";
@@ -35,9 +35,7 @@ function readConfig(): { listen?: string; name?: string; peerTimeoutMs?: number;
 
 // Only agents installed on this host are offered. CASM_<NAME>_PATH overrides the binary.
 function installed(bin: string): boolean {
-  const override = process.env[`CASM_${bin.toUpperCase()}_PATH`];
-  if (override) return true;
-  return !!findExecutable(bin);
+  return providerInstalled(bin);
 }
 
 function availableProviders(): Provider[] {

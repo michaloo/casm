@@ -22,6 +22,24 @@ export function codexExecutable(env: NodeJS.ProcessEnv = process.env): string {
   return candidates[0].path;
 }
 
+/**
+ * Whether a provider's program is available, by the same rule its launch
+ * uses. Codex with CASM_CODEX_BIN_DIR needs a complete desktop bundle there
+ * (codexExecutable ignores PATH and CASM_CODEX_PATH then); otherwise
+ * CASM_<NAME>_PATH or the program on PATH.
+ */
+export function providerInstalled(bin: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (bin === "codex" && env.CASM_CODEX_BIN_DIR) {
+    try {
+      return !!codexExecutable(env);
+    } catch {
+      return false;
+    }
+  }
+  if (env[`CASM_${bin.toUpperCase()}_PATH`]) return true;
+  return !!findExecutable(bin, env);
+}
+
 /** Resolve a program without starting a shell, including Windows PATHEXT. */
 export function findExecutable(command: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
   const windows = process.platform === "win32";

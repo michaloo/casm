@@ -15,6 +15,7 @@ import {
   parseCommands,
   permissionOption,
   resolveModel,
+  sessionKey,
   toolOutput,
   Transcript,
 } from "../src/providers/cursor.ts";
@@ -244,15 +245,38 @@ test("history replays a closed chat through session/load; resume skips the repla
   assert.deepEqual(history.map((i) => [i.kind, (i as { text: string }).text]), [["user", "old question"], ["assistant", "old answer"]]);
 
   const events: ProviderEvent[] = [];
-  const session = track(provider.open({ cwd: dir, config: {}, resumeId: "chat-9", emit: (e) => events.push(e), askPermission: async () => ({ decision: "deny" }), askQuestion: async () => null }));
+  const session = track(provider.open({ cwd: dir, config: { systemPrompt: "Rules v2" }, resumeId: "chat-9", emit: (e) => events.push(e), askPermission: async () => ({ decision: "deny" }), askQuestion: async () => null }));
   session.send("new", "u1", undefined, "t1");
   await until(() => events.some((e) => e.type === "turnEnded"));
   assert.ok(!events.some((e) => e.type === "item" && (e.item as { text?: string }).text === "old answer"));
   assert.deepEqual(events.find((e) => e.type === "model"), { type: "model", model: "auto" });
+  // The prompt's id in a later replay (the second user message), for its sender.
+  assert.deepEqual(events.find((e) => e.type === "userMessageId"), { type: "userMessageId", itemId: "u1", nativeId: "user:1" });
+  assert.equal(history[0].id, "user:0");
   const live = await provider.history("chat-9", dir);
   assert.deepEqual(live.map((i) => [i.id, (i as { text: string }).text]).slice(2), [["u1", "new"], [live[3].id, "echo: new"]]);
   assert.deepEqual(live.slice(0, 2).map((i) => (i as { text: string }).text), ["old question", "old answer"]);
+  // Another account's agent never reads this live transcript.
+  const other = await provider.history("chat-9", dir, { env: { CURSOR_API_KEY: "other" } });
+  assert.deepEqual(other.map((i) => (i as { text: string }).text), ["old question", "old answer"]);
+  assert.notEqual(sessionKey("c", "/d", { CURSOR_API_KEY: "a" }), sessionKey("c", "/d", { CURSOR_API_KEY: "b" }));
   await session.close();
+});
+
+test("a resumed chat gets the current instructions; a shell command waits for the session", async (t) => {
+  const { dir, log, track } = await fakeCursor(t);
+  const { readFile } = await import("node:fs/promises");
+  const events: ProviderEvent[] = [];
+  const session = track(cursorProvider().open({ cwd: dir, config: { systemPrompt: "Rules v2" }, resumeId: "chat-9", emit: (e) => events.push(e), askPermission: async () => ({ decision: "deny" }), askQuestion: async () => null }));
+  session.shell("echo hi", "s1", "t1");
+  await until(() => events.some((e) => e.type === "turnEnded"));
+  const order = events.map((e) => e.type);
+  assert.ok(order.indexOf("sessionId") < order.indexOf("item"), "the session id comes before the shell item");
+  session.send("after", "u1", undefined, "t2");
+  await until(() => events.filter((e) => e.type === "turnEnded").length === 2);
+  const prompt = (await readFile(log, "utf8")).trim().split("\n").map((l) => JSON.parse(l)).find((m) => m.method === "session/prompt").params.prompt[0].text as string;
+  assert.ok(prompt.startsWith("<casm-context>\nRules v2\n\nThe user ran a shell command"), prompt);
+  assert.ok(prompt.endsWith("\n</casm-context>\n\nafter"));
 });
 
 test("catalog opens a throwaway session", async (t) => {

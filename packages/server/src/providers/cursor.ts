@@ -23,6 +23,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import spawn from "cross-spawn";
 import { shellCommand, stopProcess } from "../platform.ts";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -138,6 +139,7 @@ export class Transcript {
   private tools = new Map<string, Tool>();
   private current: { kind: "user" | "assistant" | "reasoning"; id: string; text: string; images?: ImageData[] } | null = null;
   private seq = 0;
+  private users = 0;
   private prefix: string;
 
   constructor(prefix = "m") {
@@ -156,7 +158,10 @@ export class Transcript {
         // A new message: another kind, or Cursor's message id changed.
         const messageId = str(update.messageId);
         if (!this.current || this.current.kind !== k || (messageId && !this.current.id.endsWith(`:${messageId}`))) {
-          this.current = { kind: k, id: `${this.prefix}${++this.seq}${messageId ? `:${messageId}` : ""}`, text: "" };
+          // User messages are numbered in chat order, the same in every replay,
+          // so a sender recorded live (userMessageId) finds them again.
+          const id = k === "user" ? `user:${this.users++}` : `${this.prefix}${++this.seq}`;
+          this.current = { kind: k, id: `${id}${messageId ? `:${messageId}` : ""}`, text: "" };
         }
         const cur = this.current;
         if (content.type === "image" && typeof content.data === "string") {
@@ -204,6 +209,13 @@ export class Transcript {
   add(item: Item) {
     this.current = null;
     this.items.set(item.id, item);
+  }
+
+  // A prompt sent live, under the manager's item id. Returns the id a replay
+  // of the chat will give it.
+  addPrompt(item: Extract<Item, { kind: "user" }>): string {
+    this.add(item);
+    return `user:${this.users++}`;
   }
 
   private put(cur: NonNullable<Transcript["current"]>): Item {
@@ -451,6 +463,9 @@ export class AcpProcess {
 
 // --- shared state: live transcripts, history reads, commands
 
+// Live sessions and cached replays are keyed by chat, folder and the
+// credentials the agent's env selects, so agents on different Cursor accounts
+// never read each other's transcripts.
 const liveSessions = new Map<string, CursorSession>();
 // Replays of closed chats, kept briefly so paging through one transcript loads
 // it once. A live session's turn drops its entry.
@@ -459,7 +474,10 @@ const historyCache = new Map<string, { sessionId: string; at: number; items: Pro
 // Commands Cursor announced, per working folder.
 const commandsByCwd = new Map<string, Command[]>();
 
-const historyKey = (sessionId: string, cwd: string, context?: ProviderContext) => JSON.stringify([sessionId, cwd, context?.env?.CURSOR_API_KEY ? "key" : ""]);
+export function sessionKey(sessionId: string, cwd: string, env?: Record<string, string>): string {
+  const account = ["CURSOR_API_KEY", "CURSOR_AUTH_TOKEN"].map((k) => env?.[k] ?? "").join("\0");
+  return JSON.stringify([sessionId, cwd, account ? createHash("sha256").update(account).digest("hex").slice(0, 16) : ""]);
+}
 
 function dropHistory(sessionId: string) {
   for (const [key, entry] of historyCache) if (entry.sessionId === sessionId) historyCache.delete(key);
@@ -502,6 +520,7 @@ class CursorSession implements ProviderSession {
   private acp: AcpProcess;
   private opts: OpenOptions;
   private sessionId: string | null = null;
+  private liveKey: string | null = null;
   private ready: Promise<void>;
   private transcript = new Transcript("m");
   private loading = false;
@@ -530,7 +549,7 @@ class CursorSession implements ProviderSession {
     this.acp.onRequest = (method, params) => this.request(method, params);
     let openError: string | undefined;
     this.acp.onExit = (error) => {
-      if (this.sessionId && liveSessions.get(this.sessionId) === this) liveSessions.delete(this.sessionId);
+      if (this.liveKey && liveSessions.get(this.liveKey) === this) liveSessions.delete(this.liveKey);
       this.turnAbort.abort();
       this.dropQueued("the Cursor process ended before the message was sent");
       // The manager ends the running turn and drops the session on `closed`.
@@ -564,9 +583,10 @@ class CursorSession implements ProviderSession {
     } else {
       result = await this.acp.request<Rec>("session/new", { cwd, mcpServers }, START_TIMEOUT_MS);
       this.sessionId = String(result.sessionId);
-      // ACP has no system prompt: the instructions go with the first prompt.
-      if (config.systemPrompt) this.context.push(config.systemPrompt);
     }
+    // ACP has no system prompt: the current instructions go with the first
+    // prompt after every open, so a resumed chat gets changed ones too.
+    if (config.systemPrompt) this.context.push(config.systemPrompt);
     const catalog = parseCatalog(result ?? {});
     // An explicit mode must hold before any prompt: plan and ask restrict tools.
     const currentMode = str(rec(result?.modes).currentModeId);
@@ -578,12 +598,11 @@ class CursorSession implements ProviderSession {
     // Cursor keeps the chosen model as its default for later sessions too, as
     // its own /model does.
     const currentModel = str(rec(result?.models).currentModelId);
-    if (config.model) {
-      const modelId = resolveModel(catalog, config.model) ?? config.model;
-      if (modelId !== currentModel) await this.acp.request("session/set_model", { sessionId: this.sessionId, modelId }, START_TIMEOUT_MS);
-    }
-    this.reportModel(config.model ?? currentModel);
-    liveSessions.set(this.sessionId, this);
+    const modelId = config.model ? resolveModel(catalog, config.model) ?? config.model : currentModel;
+    if (modelId && modelId !== currentModel) await this.acp.request("session/set_model", { sessionId: this.sessionId, modelId }, START_TIMEOUT_MS);
+    this.reportModel(modelId);
+    this.liveKey = sessionKey(this.sessionId, cwd, config.env);
+    liveSessions.set(this.liveKey, this);
     dropHistory(this.sessionId);
     emit({ type: "sessionId", id: this.sessionId });
   }
@@ -757,7 +776,8 @@ class CursorSession implements ProviderSession {
       const context = this.context.splice(0).join("\n\n");
       const blocks: Rec[] = [{ type: "text", text: withContext(context, msg.text) }];
       for (const i of msg.images ?? []) if (i.data) blocks.push({ type: "image", mimeType: i.mediaType, data: i.data });
-      this.transcript.add({ kind: "user", id: msg.itemId, text: msg.text, ...(msg.images?.length ? { images: msg.images } : {}) });
+      const nativeId = this.transcript.addPrompt({ kind: "user", id: msg.itemId, text: msg.text, ...(msg.images?.length ? { images: msg.images } : {}) });
+      this.opts.emit({ type: "userMessageId", itemId: msg.itemId, nativeId });
       const result = await this.acp.request<Rec>("session/prompt", { sessionId: this.sessionId, prompt: blocks });
       if (turnId !== this.casmTurnId || !this.running) return;
       this.flushMessages();
@@ -784,11 +804,20 @@ class CursorSession implements ProviderSession {
   // hand the output to the model with the next prompt. Cursor's history never
   // has it, so the item is kept as a history supplement.
   shell(command: string, itemId: string, turnId?: string) {
-    const item: Tool = { kind: "tool", id: itemId, name: "shell", origin: "user", input: { command }, status: "running" };
     this.casmTurnId = turnId;
     this.running = true;
     this.interrupted = false;
     this.turnAbort = new AbortController();
+    // The session must be open first: the manager keeps the item under its id.
+    this.ready.then(() => {
+      if (turnId !== this.casmTurnId) return;
+      if (this.interrupted) return this.endTurn("interrupted", undefined, turnId);
+      this.runShell(command, itemId, turnId);
+    }, () => {});
+  }
+
+  private runShell(command: string, itemId: string, turnId?: string) {
+    const item: Tool = { kind: "tool", id: itemId, name: "shell", origin: "user", input: { command }, status: "running" };
     this.transcript.add(item);
     this.opts.emit({ type: "item", item });
     const [bin, args] = shellCommand(command);
@@ -829,7 +858,7 @@ class CursorSession implements ProviderSession {
   }
 
   async close() {
-    if (this.sessionId && liveSessions.get(this.sessionId) === this) liveSessions.delete(this.sessionId);
+    if (this.liveKey && liveSessions.get(this.liveKey) === this) liveSessions.delete(this.liveKey);
     if (this.shellProc) stopProcess(this.shellProc);
     await this.acp.close();
   }
@@ -840,9 +869,9 @@ export function cursorProvider(): Provider {
     id: "cursor",
     open: (opts) => new CursorSession(opts),
     async history(sessionId, cwd, context) {
-      const live = liveSessions.get(sessionId);
+      const live = liveSessions.get(sessionKey(sessionId, cwd, context?.env));
       if (live) return live.transcriptItems();
-      const key = historyKey(sessionId, cwd, context);
+      const key = sessionKey(sessionId, cwd, context?.env);
       const now = Date.now();
       for (const [k, v] of historyCache) if (now - v.at > HISTORY_TTL_MS) historyCache.delete(k);
       let entry = historyCache.get(key);

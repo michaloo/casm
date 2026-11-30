@@ -463,8 +463,8 @@ options before `acp`. Checked live against cursor-agent 2026.11.22 on Windows
   becomes Cursor's default model for later sessions, as Cursor's own `/model`
   does, so an agent without a model runs the last one chosen.
 - Instructions: ACP has no system prompt. The host and agent instructions go
-  with the first prompt of a new chat inside `<casm-context>`, which history
-  strips. Cursor also reads the project's `AGENTS.md` and rules itself.
+  with the first prompt after the agent opens (new or resumed chat) inside
+  `<casm-context>`, which history strips. Cursor also reads the project's `AGENTS.md` and rules itself.
 - User shell commands **partial**: ACP has none. casm runs the command in the
   agent's folder and gives the output to the model with the next prompt.
 - Per-agent MCP servers: `config.mcpServers` go to `session/new` and

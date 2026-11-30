@@ -36,6 +36,7 @@ import { providerStoreContext } from "./providers/env.ts";
 import { mergeHistorySupplements } from "./history-supplements.ts";
 import { displayMessage, providerMessage } from "./message-provenance.ts";
 import type { IdleFacts } from "./idle-unload.ts";
+import { ReplyTitle, splitReplyTitle, titleInstructions } from "./reply-title.ts";
 
 // What sessions are told about the server that runs them.
 export type SessionContext = { serverId: string; serverName: string };
@@ -73,6 +74,8 @@ type Live = {
   // Config changed mid-turn: restart the process once the turn ends.
   reloadAfterTurn: boolean;
   lastReply: string | null;
+  replyTitle?: ReplyTitle;
+  proposedTitle?: string;
   lastUsage: Usage | null;
   // The prompt that started the running turn, kept to retry it after a limit.
   prompt: Prompt | null;
@@ -193,7 +196,8 @@ export class AgentManager {
     if (!ctx) return a.config;
     const env = { ...a.config.env, CASM_SERVER_ID: ctx.serverId, CASM_SERVER_NAME: ctx.serverName, CASM_AGENT_ID: a.id, CASM_AGENT_NAME: a.name };
     const hostPrompt = this.agentPrompt.render(this.promptVars(a));
-    const systemPrompt = [hostPrompt, a.config.systemPrompt].filter(Boolean).join("\n\n") || undefined;
+    const systemPrompt = [hostPrompt, a.config.systemPrompt, a.titlePending && titleInstructions(a.id)]
+      .filter(Boolean).join("\n\n") || undefined;
     return { ...a.config, env, systemPrompt };
   }
 
@@ -233,8 +237,9 @@ export class AgentManager {
     const pending = this.store.listPending(a.id);
     const limit = pending.find((m) => m.reason === "limit" && m.notBefore);
     const times = pending.flatMap((m) => (m.notBefore ? [m.notBefore] : [])).sort();
+    const { titlePending: _titlePending, ...agent } = a;
     return {
-      ...a,
+      ...agent,
       status: this.status(a.id),
       loaded: !!this.live.get(a.id)?.session,
       deferred: limit ? { until: limit.notBefore!, reason: limit.note ?? "usage limit" } : null,
@@ -657,6 +662,7 @@ export class AgentManager {
         throw new RpcError(-32602, `the agent's folder does not exist on this host: ${a.cwd}`);
       void this.commands(a.id).catch(() => {});
       const gen = ++l.generation;
+      l.replyTitle = a.titlePending ? new ReplyTitle(a.id) : undefined;
       l.session = this.provider(a.provider).open({
         cwd: a.cwd,
         config: this.sessionConfig(a),
@@ -734,6 +740,11 @@ export class AgentManager {
         return;
       }
       case "item":
+        if (e.item.kind === "assistant" && l.replyTitle) {
+          const { text, title } = l.replyTitle.finish(e.item.text);
+          e.item = { ...e.item, text };
+          if (title) l.proposedTitle = title;
+        }
         if (e.history) {
           const nativeId = this.agent(id).nativeSessionId;
           e.item = timed(l.times.get(e.item.id), e.item, new Date().toISOString());
@@ -747,9 +758,11 @@ export class AgentManager {
         this.emit(id, { type: "item", item: e.item });
         if (e.item.kind === "subagent") this.trackSubagent(id, l, e.item);
         return;
-      case "delta":
-        this.emit(id, { type: "delta", kind: e.kind, text: e.text });
+      case "delta": {
+        const text = e.kind === "assistant" && l.replyTitle ? l.replyTitle.delta(e.text) : e.text;
+        if (text) this.emit(id, { type: "delta", kind: e.kind, text });
         return;
+      }
       case "toolOutput":
         this.emit(id, { type: "toolOutput", itemId: e.itemId, text: e.text });
         return;
@@ -805,9 +818,14 @@ export class AgentManager {
     this.expireAsyncQuestions(id, l);
     for (const p of l.pending.values()) p.reject(new Error("turn ended"));
     l.pending.clear();
+    const named = outcome === "completed" && l.prompt && l.replyTitle && l.lastReply &&
+      this.store.finishAutoTitle(id, l.proposedTitle) && l.proposedTitle;
+    l.proposedTitle = undefined;
+    l.replyTitle?.reset();
     this.emit(id, { type: "turnEnded", turnId, outcome, error, limit: limit ?? undefined });
     l.turnId = null;
     l.turn = [];
+    if (named) this.changed(id);
     if (l.reloadAfterTurn) this.dropSession(id, l);
     const a = this.store.getAgent(id);
     if (limit && a && l.prompt) {
@@ -1388,6 +1406,10 @@ export class AgentManager {
       : await provider.history(nativeSessionId, a.cwd, readerContext);
     const liveIds = a.nativeSessionId === nativeSessionId && live?.session ? new Set(live.times.keys()) : undefined;
     return mergeHistorySupplements(native, this.store.historySupplements(a.id, nativeSessionId), liveIds).map((item) => {
+      if (item.kind === "assistant") {
+        const { text } = splitReplyTitle(a.id, item.text);
+        return text === item.text ? item : { ...item, text };
+      }
       if (item.kind !== "user") return item;
       const sender = this.store.messageSender(a.id, item.id) ?? (aliases[item.id] ? this.store.messageSender(a.id, aliases[item.id]) : undefined);
       return sender ? { ...item, text: displayMessage(item.text, sender), sender } : item;

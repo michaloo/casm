@@ -100,6 +100,16 @@ class FakeSession implements ProviderSession {
         this.opts.emit({ type: "usage", usage: { contextWindow: 1000 } });
         this.opts.emit({ type: "item", item: { kind: "tool", id: "t1", name: "Bash", input: {}, status: "done", output: "line 1\n" } });
       }
+      if (text.startsWith("title-case")) {
+        const marker = this.opts.config.systemPrompt?.match(/\[CASM-TITLE [^\]]+\]/)?.[0];
+        if (marker) {
+          const title = text.endsWith("again") ? "Another unrelated later topic" : "Automatic first reply title";
+          const reply = "Completed the request.\n\n" + marker + " " + title;
+          for (const part of reply) this.opts.emit({ type: "delta", kind: "assistant", text: part });
+          this.opts.emit({ type: "item", item: { kind: "assistant", id: "a-title", text: reply } });
+          return this.opts.emit({ type: "turnEnded", outcome: "completed" });
+        }
+      }
       this.opts.emit({ type: "delta", kind: "assistant", text: "ec" });
       this.opts.emit({ type: "item", item: { kind: "assistant", id: `a-${text}`, text: `echo: ${text}` } });
       this.opts.emit({ type: "turnEnded", outcome: "completed" });
@@ -381,6 +391,52 @@ test("send, wait, history and session id are wired through", async () => {
   fake.history.set(stored.nativeSessionId!, [{ kind: "user", id: "u", text: "hello" }]);
   const h = await client.call("agent.history", { id: a.id });
   assert.equal(h.total, 1);
+});
+
+test("the first reply sets the provisional title without exposing title metadata", async () => {
+  const p = await client.call("project.create", { name: "Auto title", path: home });
+  const a = await client.call("agent.create", { projectId: p.id, provider: "claude", name: "Provisional", autoTitle: true });
+  const deltas: string[] = [];
+  const off = client.on("agent.event", ({ agentId, event }) => {
+    if (agentId === a.id && event.type === "delta" && event.kind === "assistant") deltas.push(event.text);
+  });
+  try {
+    await client.call("agent.subscribe", { id: a.id });
+    await client.call("agent.send", { id: a.id, text: "title-case" });
+    const result = await client.call("agent.wait", { id: a.id });
+    const stored = await client.call("agent.get", { id: a.id });
+    assert.equal(stored.name, "Automatic first reply title");
+    assert.equal(result.lastReply, "Completed the request.");
+    assert.equal(deltas.join("").trimEnd(), result.lastReply);
+
+    fake.history.set(stored.nativeSessionId!, [{
+      kind: "assistant",
+      id: "a-title",
+      text: "Completed the request.\n\n[CASM-TITLE " + a.id + "] Automatic first reply title",
+    }]);
+    const history = await client.call("agent.history", { id: a.id });
+    assert.equal(history.items.find(item => item.kind === "assistant")?.text, result.lastReply);
+
+    await client.call("agent.send", { id: a.id, text: "title-case again" });
+    await client.call("agent.wait", { id: a.id });
+    assert.equal((await client.call("agent.get", { id: a.id })).name, stored.name);
+  } finally {
+    off();
+  }
+});
+
+test("a manual title wins while the first reply is in progress", async () => {
+  const p = await client.call("project.create", { name: "Manual title", path: home });
+  const a = await client.call("agent.create", { projectId: p.id, provider: "claude", name: "Provisional", autoTitle: true });
+  fake.gate = Promise.withResolvers<void>();
+  try {
+    await client.call("agent.send", { id: a.id, text: "title-case held" });
+    await client.call("agent.update", { id: a.id, name: "Manually chosen title" });
+  } finally {
+    fake.gate.resolve();
+  }
+  await client.call("agent.wait", { id: a.id });
+  assert.equal((await client.call("agent.get", { id: a.id })).name, "Manually chosen title");
 });
 
 test("queues sends while busy and streams events to subscribers", async () => {

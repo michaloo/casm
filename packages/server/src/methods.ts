@@ -220,6 +220,7 @@ export function createHandlers(
       if (p.attachments?.length) uploads.check(p.attachments, project.path);
       const stored = store.createAgent({
         projectId: p.projectId,
+        titlePending: p.autoTitle,
         name: p.name ?? `${p.provider} · ${basename(cwd)}`,
         provider: p.provider,
         cwd,

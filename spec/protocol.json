@@ -3619,6 +3619,9 @@
           "name": {
             "type": "string"
           },
+          "autoTitle": {
+            "type": "boolean"
+          },
           "config": {
             "type": "object",
             "properties": {

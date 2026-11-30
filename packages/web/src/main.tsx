@@ -1000,6 +1000,7 @@ function App() {
             projectId: s.project,
             provider,
             name: chatTitle(text, files[0]?.file.name),
+            autoTitle: true,
             config: { model, mode, effort },
           },
           s.host,

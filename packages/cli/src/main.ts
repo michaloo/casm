@@ -831,6 +831,7 @@ async function run(c: CasmClient) {
         cwd: opt.cwd,
         provider: (opt.provider ?? defaultProvider(home)) as ProviderId,
         name: opt.name,
+        autoTitle: opt.name === undefined,
         config: { model: opt.model, mode: opt.mode, env: envOption() },
         parent: runParent(),
         sender: messageSender(),

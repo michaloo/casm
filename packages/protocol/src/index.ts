@@ -923,6 +923,8 @@ export const methods = {
       cwd: z.string().min(1).optional(),
       provider: ProviderId,
       name: z.string().optional(),
+      // The supplied name is provisional until the first reply can name the chat.
+      autoTitle: z.boolean().optional(),
       config: AgentConfig.optional(),
       parent: AgentParent.optional(),
       tags: z.array(z.string()).optional(),

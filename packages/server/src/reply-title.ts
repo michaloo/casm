@@ -22,7 +22,8 @@ export function splitReplyTitle(agentId: string, text: string): { text: string; 
   const after = end < 0 ? "" : text.slice(end + 1);
   const words = title.split(/\s+/u).length;
   const valid = !after.trim() && title.length <= 70 && words >= 3 && words <= 5 && /\p{L}/u.test(title);
-  return { text: before && after ? before + "\n" + after : before || after, ...(valid ? { title } : {}) };
+  // Only a valid trailing title line is metadata; anything else stays as written.
+  return valid ? { text: before, title } : { text };
 }
 
 export class ReplyTitle {

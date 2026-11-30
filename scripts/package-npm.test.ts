@@ -33,6 +33,7 @@ test("the npm tarball works outside the workspace", { timeout: windows ? 600_000
   assert(files.includes("packages/web/dist/index.html"));
   assert(files.includes("packages/server/src/providers/pi-extension.js"));
   assert(files.includes("packages/server/src/providers/opencode-plugin.js"));
+  assert(files.includes("scripts/windows-open-file.ps1"));
   assert(!files.some((f: string) => !f.startsWith("node_modules/") && (f.endsWith(".ts") || f.includes(".test."))));
   assert(files.includes("node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs"));
   // Docs stay on GitHub; the README links there.

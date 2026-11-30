@@ -50,7 +50,8 @@ function compile(dir: string) {
 }
 for (const name of packages) compile(join(root, "packages", name, "src"));
 cpSync(join(root, "packages/web/dist"), join(out, "packages/web/dist"), { recursive: true });
-for (const file of ["LICENSE", "scripts/service.sh", "scripts/npm-launcher.mjs"]) {
+// windows-open-file.ps1: the Windows "Open file" handler docs/web-client.md installs.
+for (const file of ["LICENSE", "scripts/service.sh", "scripts/windows-open-file.ps1", "scripts/npm-launcher.mjs"]) {
   const target = join(out, file === "scripts/npm-launcher.mjs" ? "bin/casm.mjs" : file);
   mkdirSync(dirname(target), { recursive: true });
   cpSync(join(root, file), target);
@@ -116,7 +117,7 @@ writeFileSync(join(out, "package.json"), JSON.stringify({
   homepage: "https://github.com/michaloo/casm#readme",
   bugs: { url: "https://github.com/michaloo/casm/issues" },
   keywords: ["claude-code", "codex", "opencode", "pi", "agents", "orchestration", "pwa", "cli"],
-  files: ["bin", "packages", "scripts/service.sh", "README.md", "LICENSE"],
+  files: ["bin", "packages", "scripts/service.sh", "scripts/windows-open-file.ps1", "README.md", "LICENSE"],
   dependencies,
   bundleDependencies: Object.keys(dependencies),
 }, null, 2) + "\n");

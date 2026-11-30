@@ -10,9 +10,11 @@
 //   live session already holds the transcript (replay + what it saw since).
 // - Permissions: `session/request_permission` goes through askPermission with
 //   Cursor's own options (allow once / always / reject).
-// - Models and modes come from the `session/new` result and are applied with
-//   `session/set_model` and `session/set_mode`. The catalog opens a throwaway
-//   session in a temporary folder to read them.
+// - Models: casm asks for Cursor's parameterized model picker
+//   (`clientCapabilities._meta.parameterizedModelPicker`), so models are plain
+//   names (`gemini-4-neon`) with their own effort option. The catalog is
+//   Cursor's `cursor/list_available_models`; a session applies the model and
+//   effort with `session/set_config_option`, the mode with `session/set_mode`.
 // - Authentication is Cursor's own: `cursor-agent login` once on the host (or
 //   CURSOR_API_KEY in the agent's env). casm never handles the credentials.
 //
@@ -24,9 +26,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import spawn from "cross-spawn";
 import { shellCommand, stopProcess } from "../platform.ts";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { Catalog, Command, ImageData, Item, ModelInfo, ModeInfo, PermissionDecision, PlanEntry, QuestionRequest, Usage } from "@casm/protocol";
 import { providerEnv } from "./env.ts";
 import { outputDelta } from "./output.ts";
@@ -233,34 +233,46 @@ export class Transcript {
 
 // --- catalog
 
-type AcpModel = { modelId?: string; id?: string; name?: string; description?: string | null };
 type AcpMode = { id: string; name?: string; description?: string | null };
+type ConfigOption = { id: string; category?: string; currentValue?: string; options?: { value: string; name?: string }[] };
 
-// Models and modes from a `session/new` result.
-export function parseCatalog(result: Rec): Catalog {
-  const models = rec(result.models);
-  const current = str(models.currentModelId);
-  const list = Array.isArray(models.availableModels) ? (models.availableModels as AcpModel[]) : [];
-  const modes = rec(result.modes);
-  const modeList = Array.isArray(modes.availableModes) ? (modes.availableModes as AcpMode[]) : [];
-  return {
-    // Ids are Cursor's variants, `name[parameter=value,…]` (`default[]` is Auto);
-    // the parameters become the description.
-    models: list.map((m): ModelInfo => {
-      const id = String(m.modelId ?? m.id);
-      const params = /\[(.+)\]$/.exec(id)?.[1]?.replaceAll(",", ", ");
-      const description = m.description || params;
-      return { id, ...(m.name ? { name: m.name } : {}), ...(description ? { description } : {}), ...(id === current ? { isDefault: true } : {}) };
-    }),
-    modes: modeList.map((m): ModeInfo => ({ id: m.id, ...(m.name ? { name: m.name } : {}), ...(m.description ? { description: m.description } : {}) })),
-  };
+// Cursor's modes (it accepts no others: `session/set_mode`).
+export const CURSOR_MODES: ModeInfo[] = [
+  { id: "agent", name: "Agent", description: "Full agent capabilities with tool access" },
+  { id: "plan", name: "Plan", description: "Read-only mode for planning and designing before implementation" },
+  { id: "ask", name: "Ask", description: "Q&A mode - no edits or command execution" },
+];
+
+// The effort option of a model or session: Cursor's `thought_level` category.
+export function effortOption(options: unknown): ConfigOption | undefined {
+  return Array.isArray(options) ? (options as ConfigOption[]).find((o) => o.category === "thought_level") : undefined;
 }
 
-// The catalog id for a configured model: the id itself, or a bare model name
-// (`gemini-3.1-pro` for `gemini-3.1-pro[]`, as `cursor-agent --model` takes it).
-export function resolveModel(catalog: Catalog, model: string): string | undefined {
-  return catalog.models.find((m) => m.id === model)?.id
-    ?? catalog.models.find((m) => m.id.startsWith(`${model}[`) || m.name === model)?.id;
+// `cursor/list_available_models`: { models: [{ value, name, configOptions }] }.
+// `default` is Cursor's Auto.
+export function parseModels(result: Rec): ModelInfo[] {
+  const list = Array.isArray(result.models) ? (result.models as Rec[]) : [];
+  return list.filter((m) => str(m.value)).map((m): ModelInfo => {
+    const efforts = effortOption(m.configOptions)?.options?.map((o) => o.value) ?? [];
+    return {
+      id: String(m.value),
+      ...(str(m.name) ? { name: String(m.name) } : {}),
+      ...(m.value === "default" ? { description: "Cursor picks the model" } : {}),
+      ...(efforts.length ? { efforts } : {}),
+    };
+  });
+}
+
+// Modes from a `session/new` or `session/load` result.
+export function sessionModes(result: Rec): ModeInfo[] {
+  const list = rec(result.modes).availableModes;
+  return Array.isArray(list) ? (list as AcpMode[]).map((m) => ({ id: m.id, ...(m.name ? { name: m.name } : {}), ...(m.description ? { description: m.description } : {}) })) : [];
+}
+
+// A configured model as Cursor's model name: older variant ids
+// (`gemini-4-neon[reasoning_effort=high]`, `default[]`) name the same model.
+export function modelName(model: string): string {
+  return model.replace(/\[[^\]]*\]$/, "");
 }
 
 // `available_commands_update` entries as casm commands.
@@ -439,7 +451,8 @@ export class AcpProcess {
   async start(): Promise<Rec> {
     const init = await this.request<Rec>("initialize", {
       protocolVersion: 1,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      // Models by name with separate parameters (effort), not one id per variant.
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, _meta: { parameterizedModelPicker: true } },
       clientInfo: { name: "casm", version: "1" },
     }, START_TIMEOUT_MS);
     const methods = Array.isArray(init.authMethods) ? (init.authMethods as Rec[]) : [];
@@ -499,16 +512,14 @@ async function loadHistory(sessionId: string, cwd: string, context?: ProviderCon
   }
 }
 
-// A throwaway session in an empty folder answers models and modes.
+// Cursor lists the account's models without a session.
 async function fetchCatalog(): Promise<Catalog> {
-  const dir = await mkdtemp(join(tmpdir(), "casm-cursor-"));
-  const acp = new AcpProcess(dir);
+  const acp = new AcpProcess(tmpdir());
   try {
     await acp.start();
-    return parseCatalog(await acp.request<Rec>("session/new", { cwd: dir, mcpServers: [] }, START_TIMEOUT_MS));
+    return { models: parseModels(await acp.request<Rec>("cursor/list_available_models", {}, START_TIMEOUT_MS)), modes: CURSOR_MODES };
   } finally {
     await acp.close().catch(() => {});
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -587,24 +598,41 @@ class CursorSession implements ProviderSession {
     // ACP has no system prompt: the current instructions go with the first
     // prompt after every open, so a resumed chat gets changed ones too.
     if (config.systemPrompt) this.context.push(config.systemPrompt);
-    const catalog = parseCatalog(result ?? {});
     // An explicit mode must hold before any prompt: plan and ask restrict tools.
+    const modes = sessionModes(result ?? {});
     const currentMode = str(rec(result?.modes).currentModeId);
     if (config.mode && config.mode !== currentMode) {
-      if (!catalog.modes.some((m) => m.id === config.mode)) throw new Error(`Cursor has no mode "${config.mode}" (available: ${catalog.modes.map((m) => m.id).join(", ") || "none"})`);
+      if (!modes.some((m) => m.id === config.mode)) throw new Error(`Cursor has no mode "${config.mode}" (available: ${modes.map((m) => m.id).join(", ") || "none"})`);
       await this.acp.request("session/set_mode", { sessionId: this.sessionId, modeId: config.mode }, START_TIMEOUT_MS);
     }
     this.mode = config.mode ?? currentMode;
-    // Cursor keeps the chosen model as its default for later sessions too, as
-    // its own /model does.
-    const currentModel = str(rec(result?.models).currentModelId);
-    const modelId = config.model ? resolveModel(catalog, config.model) ?? config.model : currentModel;
-    if (modelId && modelId !== currentModel) await this.acp.request("session/set_model", { sessionId: this.sessionId, modelId }, START_TIMEOUT_MS);
-    this.reportModel(modelId);
+    await this.applyModel(result ?? {});
     this.liveKey = sessionKey(this.sessionId, cwd, config.env);
     liveSessions.set(this.liveKey, this);
     dropHistory(this.sessionId);
     emit({ type: "sessionId", id: this.sessionId });
+  }
+
+  // Model, then its effort (the options depend on the model). Cursor keeps the
+  // chosen model as its default for later sessions too, as its own /model does.
+  private async applyModel(result: Rec) {
+    const { config } = this.opts;
+    const set = async (configId: string, value: string) => {
+      const r = await this.acp.request<Rec>("session/set_config_option", { sessionId: this.sessionId, configId, value }, START_TIMEOUT_MS);
+      if (Array.isArray(r?.configOptions)) options = r.configOptions as ConfigOption[];
+    };
+    let options = Array.isArray(result.configOptions) ? (result.configOptions as ConfigOption[]) : [];
+    const current = options.find((o) => o.id === "model")?.currentValue ?? str(rec(result.models).currentModelId);
+    const model = config.model ? modelName(config.model) : current;
+    if (model && model !== current) await set("model", model);
+    this.reportModel(model);
+    const effort = effortOption(options);
+    if (config.effort && effort && config.effort !== effort.currentValue) {
+      if (!effort.options?.some((o) => o.value === config.effort)) throw new Error(`Cursor's ${model ?? "model"} has no effort "${config.effort}" (available: ${effort.options?.map((o) => o.value).join(", ")})`);
+      await set(effort.id, config.effort);
+    }
+    const applied = effortOption(options)?.currentValue;
+    if (applied) this.opts.emit({ type: "effort", effort: applied });
   }
 
   private reportModel(model: string | undefined) {

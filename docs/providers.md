@@ -30,7 +30,7 @@ below are relative to the source roots in the table; casm paths to
 | Slash commands and skills | ✓ | ✓ | ✓ | ✓ | ✓ |
 | MCP status / reconnect / toggle | ✓ / ✓ / ✓ | ✓ / all only / **gap** | ✓ / ✓ / ✓ | ✓ / ✓ / **partial** | ✗ / ✗ / ✗ |
 | Per-agent MCP servers | ✓ | ✓ | **partial** | ✓ | ✓ |
-| Model catalog | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Model catalog | ✓ | ✓ | ✓ | ✓ | ✓ (with efforts) |
 | Effective model | ✓ | ✓ | ✓ | ✓ | **partial** |
 | Account limits | ✓ | ✓ | ✗ | ✗ | ✗ |
 | Context usage | ✓ | ✓ | ✓ | ✓ | ✗ |
@@ -456,12 +456,16 @@ options before `acp`. Checked live against cursor-agent 2026.11.22 on Windows
   Cursor doesn't offer fails the session instead of running in another one.
   Plan mode's `cursor/create_plan` is an approval card.
 - Questions: `cursor/ask_question` (options only, single or multiple choice).
-- Models: the catalog is the model list of a throwaway `session/new` in an
-  empty temporary folder. Ids are Cursor's variants, such as
-  `gemini-4-neon[context=300k,reasoning_effort=high]`; a bare name
-  (`gemini-4-neon`) selects that model's variant. `session/set_model` also
-  becomes Cursor's default model for later sessions, as Cursor's own `/model`
-  does, so an agent without a model runs the last one chosen.
+- Models and effort: casm asks for Cursor's parameterized model picker
+  (`clientCapabilities._meta.parameterizedModelPicker`), so the catalog
+  (`cursor/list_available_models`, no session needed) lists models by name
+  (`gemini-4-neon`, `claude-opus-5-5`, `default` for Auto) with their effort
+  levels (the `thought_level` option). A session applies both with
+  `session/set_config_option`; an effort the model doesn't offer fails the
+  session. Older variant ids (`gemini-4-neon[reasoning_effort=high]`) still
+  select the model. The chosen model also becomes Cursor's default for later
+  sessions, as Cursor's own `/model` does, so an agent without a model runs
+  the last one chosen.
 - Instructions: ACP has no system prompt. The host and agent instructions go
   with the first prompt after the agent opens (new or resumed chat) inside
   `<casm-context>`, which history strips. Cursor also reads the project's `AGENTS.md` and rules itself.

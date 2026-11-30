@@ -11,10 +11,12 @@ import {
   cursorProvider,
   stripContext,
   withContext,
-  parseCatalog,
+  effortOption,
+  modelName,
   parseCommands,
+  parseModels,
   permissionOption,
-  resolveModel,
+  sessionModes,
   sessionKey,
   toolOutput,
   Transcript,
@@ -50,28 +52,31 @@ test("tool output: diffs, raw shell output and failures", () => {
   assert.deepEqual(failed, { kind: "tool", id: "x", name: "Shell", input: { command: "ls" }, status: "error" });
 });
 
-test("catalog: models and modes from session/new, the current model is the default", () => {
-  const catalog = parseCatalog({
-    sessionId: "s",
-    models: { currentModelId: "auto", availableModels: [{ modelId: "auto", name: "Auto" }, { modelId: "gemini-3.1-pro", name: "Gemini 3.1 Pro", description: null }] },
-    modes: { currentModeId: "agent", availableModes: [{ id: "agent", name: "Agent", description: "Full access" }, { id: "plan", name: "Plan" }] },
-  });
-  assert.deepEqual(catalog, {
-    models: [{ id: "auto", name: "Auto", isDefault: true }, { id: "gemini-3.1-pro", name: "Gemini 3.1 Pro" }],
-    modes: [{ id: "agent", name: "Agent", description: "Full access" }, { id: "plan", name: "Plan" }],
-  });
-  assert.deepEqual(parseCatalog({}), { models: [], modes: [] });
-  // Shapes from cursor-agent 2026.11.22: variant ids carry their parameters.
-  const live = parseCatalog({ models: { currentModelId: "default[]", availableModels: [
-    { modelId: "default[]", name: "Auto" },
-    { modelId: "gemini-4-neon[context=300k,reasoning_effort=high]", name: "gemini-4-neon" },
-    { modelId: "gemini-3.1-pro[]", name: "gemini-3.1-pro" },
-  ] } });
-  assert.deepEqual(live.models[1], { id: "gemini-4-neon[context=300k,reasoning_effort=high]", name: "gemini-4-neon", description: "context=300k, reasoning_effort=high" });
-  assert.equal(resolveModel(live, "gemini-4-neon"), "gemini-4-neon[context=300k,reasoning_effort=high]");
-  assert.equal(resolveModel(live, "gemini-3.1-pro"), "gemini-3.1-pro[]");
-  assert.equal(resolveModel(live, "default[]"), "default[]");
-  assert.equal(resolveModel(live, "nope"), undefined);
+test("catalog: Cursor's models by name with their efforts; session modes; older variant ids", () => {
+  // Shapes from cursor-agent 2026.11.22 (cursor/list_available_models).
+  const models = parseModels({ models: [
+    { value: "default", name: "Auto", configOptions: [] },
+    { value: "gemini-4-neon", name: "Gemini 4 Neon", configOptions: [
+      { id: "context", category: "model_config", currentValue: "300k", options: [{ value: "300k" }, { value: "1m" }] },
+      { id: "reasoning_effort", name: "Effort", category: "thought_level", currentValue: "high", options: [{ value: "low" }, { value: "medium" }, { value: "high" }, { value: "xhigh" }] },
+    ] },
+    { value: "gemini-3.1-pro", name: "Gemini 3.1 Pro" },
+    { name: "no value" },
+  ] });
+  assert.deepEqual(models, [
+    { id: "default", name: "Auto", description: "Cursor picks the model" },
+    { id: "gemini-4-neon", name: "Gemini 4 Neon", efforts: ["low", "medium", "high", "xhigh"] },
+    { id: "gemini-3.1-pro", name: "Gemini 3.1 Pro" },
+  ]);
+  assert.deepEqual(parseModels({}), []);
+  assert.equal(effortOption([{ id: "effort", category: "thought_level" }])?.id, "effort");
+  assert.equal(effortOption(undefined), undefined);
+  assert.deepEqual(sessionModes({ modes: { currentModeId: "agent", availableModes: [{ id: "agent", name: "Agent", description: "Full access" }, { id: "plan", name: "Plan" }] } }),
+    [{ id: "agent", name: "Agent", description: "Full access" }, { id: "plan", name: "Plan" }]);
+  assert.deepEqual(sessionModes({}), []);
+  assert.equal(modelName("gemini-4-neon[context=300k,reasoning_effort=high]"), "gemini-4-neon");
+  assert.equal(modelName("default[]"), "default");
+  assert.equal(modelName("gpt-5.6-sol"), "gpt-5.6-sol");
   assert.equal(toolOutput({ rawOutput: { exitCode: 0, stdout: "", stderr: "" } }), "");
   assert.equal(toolOutput({ rawOutput: { content: "hello-casm\n" } }), "hello-casm\n");
 });
@@ -126,14 +131,21 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   if (m.method === "initialize" && process.env.FAKE_SLOW_INIT) return void setTimeout(() => write({ id: m.id, result: { protocolVersion: 1, authMethods: [] } }), 300);
   if (m.method === "initialize") return write({ id: m.id, result: { protocolVersion: 1, authMethods: [{ id: "cursor_login" }], agentCapabilities: { loadSession: true } } });
   if (m.method === "authenticate") return write({ id: m.id, result: {} });
-  const session = { models: { currentModelId: "auto", availableModels: [{ modelId: "auto" }, { modelId: "gemini" }] }, modes: { currentModeId: "agent", availableModes: [{ id: "agent" }, { id: "plan" }] } };
+  const effort = (current) => ({ id: "reasoning_effort", category: "thought_level", currentValue: current, options: [{ value: "low" }, { value: "high" }] });
+  const session = { models: { currentModelId: "default", availableModels: [{ modelId: "default" }, { modelId: "gemini" }] }, modes: { currentModeId: "agent", availableModes: [{ id: "agent" }, { id: "plan" }] },
+    configOptions: [{ id: "mode", category: "mode", currentValue: "agent" }, { id: "model", category: "model", currentValue: "default" }] };
+  if (m.method === "cursor/list_available_models") return write({ id: m.id, result: { models: [{ value: "default", name: "Auto", configOptions: [] }, { value: "gemini", name: "Gemini", configOptions: [effort("high")] }] } });
   if (m.method === "session/new") return write({ id: m.id, result: { sessionId: "chat-1", ...session } });
   if (m.method === "session/load") {
     update(m.params.sessionId, { sessionUpdate: "user_message_chunk", content: { type: "text", text: "old question" } });
     update(m.params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "old answer" } });
     return write({ id: m.id, result: session });
   }
-  if (m.method === "session/set_model" || m.method === "session/set_mode") return write({ id: m.id, result: {} });
+  if (m.method === "session/set_mode") return write({ id: m.id, result: {} });
+  if (m.method === "session/set_config_option") {
+    if (m.params.configId === "model") return write({ id: m.id, result: { configOptions: [{ id: "model", category: "model", currentValue: m.params.value }, effort("high")] } });
+    return write({ id: m.id, result: { configOptions: [{ id: "model", category: "model", currentValue: "gemini" }, effort(m.params.value)] } });
+  }
   if (m.method === "session/cancel") {
     if (pendingPrompt) write({ id: pendingPrompt, result: { stopReason: "cancelled" } }), (pendingPrompt = null);
     return;
@@ -197,7 +209,7 @@ test("a session: model and mode applied, streamed reply, permission, queued mess
   const asked: string[] = [];
   const provider = cursorProvider();
   const session = track(provider.open({
-    cwd: dir, config: { model: "gemini", mode: "plan" }, resumeId: null, emit: (e) => events.push(e),
+    cwd: dir, config: { model: "gemini", mode: "plan", effort: "low" }, resumeId: null, emit: (e) => events.push(e),
     askPermission: async (req) => (asked.push(`${req.toolName}:${JSON.stringify(req.input)}`), { decision: "allow" }),
     askQuestion: async () => null,
   }));
@@ -210,7 +222,10 @@ test("a session: model and mode applied, streamed reply, permission, queued mess
   assert.deepEqual(asked, ['Edit a.txt:{"path":"a.txt"}']);
   assert.deepEqual(ended()[0], { type: "turnEnded", outcome: "completed", turnId: "turn-1" });
   const sent = (await readFile(log, "utf8")).trim().split("\n").map((l) => JSON.parse(l));
-  assert.ok(sent.some((m) => m.method === "session/set_model" && m.params.modelId === "gemini"));
+  assert.ok(sent.some((m) => m.method === "initialize" && m.params.clientCapabilities._meta.parameterizedModelPicker === true));
+  assert.ok(sent.some((m) => m.method === "session/set_config_option" && m.params.configId === "model" && m.params.value === "gemini"));
+  assert.ok(sent.some((m) => m.method === "session/set_config_option" && m.params.configId === "reasoning_effort" && m.params.value === "low"));
+  assert.deepEqual(events.find((e) => e.type === "effort"), { type: "effort", effort: "low" });
   assert.ok(sent.some((m) => m.method === "session/set_mode" && m.params.modeId === "plan"));
   const items = events.filter((e) => e.type === "item").map((e) => (e as { item: Item }).item);
   assert.deepEqual(items.filter((i) => i.kind === "assistant").map((i) => (i as { text: string }).text), ["Writing", "Done"]);
@@ -249,7 +264,7 @@ test("history replays a closed chat through session/load; resume skips the repla
   session.send("new", "u1", undefined, "t1");
   await until(() => events.some((e) => e.type === "turnEnded"));
   assert.ok(!events.some((e) => e.type === "item" && (e.item as { text?: string }).text === "old answer"));
-  assert.deepEqual(events.find((e) => e.type === "model"), { type: "model", model: "auto" });
+  assert.deepEqual(events.find((e) => e.type === "model"), { type: "model", model: "default" });
   // The prompt's id in a later replay (the second user message), for its sender.
   assert.deepEqual(events.find((e) => e.type === "userMessageId"), { type: "userMessageId", itemId: "u1", nativeId: "user:1" });
   assert.equal(history[0].id, "user:0");
@@ -279,11 +294,11 @@ test("a resumed chat gets the current instructions; a shell command waits for th
   assert.ok(prompt.endsWith("\n</casm-context>\n\nafter"));
 });
 
-test("catalog opens a throwaway session", async (t) => {
+test("catalog lists the account's models without a session", async (t) => {
   await fakeCursor(t);
   const catalog = await cursorProvider().catalog();
-  assert.deepEqual(catalog.models.map((m) => m.id), ["auto", "gemini"]);
-  assert.deepEqual(catalog.modes.map((m) => m.id), ["agent", "plan"]);
+  assert.deepEqual(catalog.models, [{ id: "default", name: "Auto", description: "Cursor picks the model" }, { id: "gemini", name: "Gemini", efforts: ["low", "high"] }]);
+  assert.deepEqual(catalog.modes.map((m) => m.id), ["agent", "plan", "ask"]);
 });
 
 test("the agent's instructions reach the first prompt of a new chat, hidden from history", async (t) => {

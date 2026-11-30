@@ -1,3 +1,4 @@
+import { assertProjectPath } from "./project-roots.ts";
 // Read-only access to files inside project folders: text previews and
 // short-lived signed download links served at GET /dl/<token>.
 // A link carries no client token; it is an HMAC (with a secret kept in
@@ -5,7 +6,7 @@
 // peer's own link, so the download streams through this server.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { open, realpath, stat } from "node:fs/promises";
+import { open, realpath, stat, readdir } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
@@ -13,6 +14,7 @@ import { ErrorCode, type FileContent, type FileType, type Project, type Result }
 import { RpcError } from "./agents.ts";
 import type { Store, StoredPeer } from "./db.ts";
 import type { PeerPool } from "./peers.ts";
+import { canOpenDesktopFile, openDesktopFile } from "./open-file.ts";
 
 export const LINK_TTL_MS = 5 * 60_000;
 export const MAX_READ_BYTES = 1024 * 1024;
@@ -117,6 +119,7 @@ export class Files {
     const wanted = resolve(path);
     const roots: { project: Project; given: string; real: string }[] = [];
     for (const project of this.store.listProjects(true)) {
+      try { assertProjectPath(project.path); } catch { continue; }
       const real = await realpath(project.path).catch(() => null);
       if (real) roots.push({ project, given: resolve(project.path), real });
     }
@@ -133,11 +136,38 @@ export class Files {
     return { real, project: match.project, root: match.real };
   }
 
-  async read(p: { path: string; maxBytes?: number }): Promise<FileContent> {
+  async list(p: { path: string }): Promise<Result<"fs.list">> {
+    const { real } = await this.resolve(p.path);
+    if (!(await stat(real)).isDirectory()) throw new RpcError(ErrorCode.InvalidParams, "not a directory");
+    const all = await readdir(real, { withFileTypes: true });
+    all.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
+    return { path: resolve(p.path), truncated: all.length > 1000, entries: all.slice(0, 1000).map(entry => ({
+      name: entry.name, path: join(resolve(p.path), entry.name),
+      kind: entry.isDirectory() ? "dir" : entry.isFile() ? "file" : "other",
+    })) };
+  }
+
+  async openOnHost(path: string, localDesktop?: boolean) {
+    if (process.platform !== "win32" || !localDesktop)
+      throw new RpcError(ErrorCode.InvalidRequest, "Opening a file requires a local Windows browser connection.");
+    const { real } = await this.resolve(path);
+    if (!canOpenDesktopFile(real) || !(await stat(real)).isFile())
+      throw new RpcError(ErrorCode.InvalidParams, "This file type cannot be opened on the desktop.");
+    try {
+      await openDesktopFile(real);
+    } catch {
+      throw new RpcError(ErrorCode.InvalidRequest, "Windows could not open the file. If CASM runs in the background, check the desktop opener task.");
+    }
+    return { ok: true as const };
+  }
+
+  async read(p: { path: string; maxBytes?: number }, localDesktop?: boolean): Promise<FileContent> {
     const { real, project } = await this.resolve(p.path);
     const st = await stat(real);
     const mime = st.isDirectory() ? "inode/directory" : mimeOf(real);
-    const info = { path: resolve(p.path), projectId: project.id, type: typeOf(st), size: st.isFile() ? st.size : 0, mtime: st.mtime.toISOString(), mime };
+    const info = { path: resolve(p.path), projectId: project.id, type: typeOf(st),
+      ...(localDesktop && process.platform === "win32" && st.isFile() && canOpenDesktopFile(real) ? { openOnHost: true } : {}),
+      size: st.isFile() ? st.size : 0, mtime: st.mtime.toISOString(), mime };
     // Raster images are only ever shown through a download link.
     if (!st.isFile() || (mime.startsWith("image/") && !TEXTUAL.test(mime)))
       return { ...info, binary: st.isFile(), truncated: false, content: null };

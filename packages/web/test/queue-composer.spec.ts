@@ -11,6 +11,7 @@ async function open(page: Page, agent: string) {
   await page.goto("/");
   await page.getByLabel("Server token").fill(readFileSync(`${testHome}/web-token`, "utf8"));
   await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: /Show \d+ more chats/ }).click();
   await page.getByRole("button", { name: new RegExp(agent) }).click();
   await expect(page.locator(".item").first()).toBeVisible();
 }
@@ -200,7 +201,7 @@ test("a new agent whose first send fails keeps the draft once, with the agent", 
   await open(page, "Agent 57");
   await openNewAgent(page);
   await type(page, "draft that moves");
-  await expect(page.locator("main header strong")).toHaveText("draft that moves");
+  await expect(page.locator("main header strong")).toHaveText("Draft that moves");
   await expect(page.getByRole("alert")).toContainText("Test send failure");
   await expect(page.getByLabel("Message")).toHaveValue("draft that moves");
   await openNewAgent(page);

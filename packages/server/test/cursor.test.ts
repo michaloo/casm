@@ -225,7 +225,8 @@ test("a session: model and mode applied, streamed reply, permission, queued mess
   assert.ok(sent.some((m) => m.method === "initialize" && m.params.clientCapabilities._meta.parameterizedModelPicker === true));
   assert.ok(sent.some((m) => m.method === "session/set_config_option" && m.params.configId === "model" && m.params.value === "gemini"));
   assert.ok(sent.some((m) => m.method === "session/set_config_option" && m.params.configId === "reasoning_effort" && m.params.value === "low"));
-  assert.deepEqual(events.find((e) => e.type === "effort"), { type: "effort", effort: "low" });
+  // An effort is applied, never reported back (Default stays inherited).
+  assert.ok(!events.some((e) => e.type === "effort"));
   assert.ok(sent.some((m) => m.method === "session/set_mode" && m.params.modeId === "plan"));
   const items = events.filter((e) => e.type === "item").map((e) => (e as { item: Item }).item);
   assert.deepEqual(items.filter((i) => i.kind === "assistant").map((i) => (i as { text: string }).text), ["Writing", "Done"]);
@@ -266,8 +267,8 @@ test("history replays a closed chat through session/load; resume skips the repla
   assert.ok(!events.some((e) => e.type === "item" && (e.item as { text?: string }).text === "old answer"));
   assert.deepEqual(events.find((e) => e.type === "model"), { type: "model", model: "default" });
   // The prompt's id in a later replay (the second user message), for its sender.
-  assert.deepEqual(events.find((e) => e.type === "userMessageId"), { type: "userMessageId", itemId: "u1", nativeId: "user:1" });
-  assert.equal(history[0].id, "user:0");
+  assert.deepEqual(events.find((e) => e.type === "userMessageId"), { type: "userMessageId", itemId: "u1", nativeId: "user:chat-9:1" });
+  assert.equal(history[0].id, "user:chat-9:0");
   const live = await provider.history("chat-9", dir);
   assert.deepEqual(live.map((i) => [i.id, (i as { text: string }).text]).slice(2), [["u1", "new"], [live[3].id, "echo: new"]]);
   assert.deepEqual(live.slice(0, 2).map((i) => (i as { text: string }).text), ["old question", "old answer"]);
@@ -349,4 +350,36 @@ test("an explicit mode Cursor lacks fails the session instead of running in anot
   await until(() => events.some((e) => e.type === "closed"));
   assert.match(String((events.find((e) => e.type === "closed") as { error?: string }).error), /no mode "ask"/);
   assert.ok(!(await readFile(log, "utf8")).includes("session/prompt"));
+});
+
+test("user message ids name the chat and ignore Cursor's chunk message ids", () => {
+  const a = new Transcript("h", "chat-a");
+  a.apply({ sessionUpdate: "user_message_chunk", messageId: "native-1", content: { type: "text", text: "one" } });
+  a.apply({ sessionUpdate: "user_message_chunk", messageId: "native-1", content: { type: "text", text: " more" } });
+  a.apply({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "reply" } });
+  a.apply({ sessionUpdate: "user_message_chunk", messageId: "native-2", content: { type: "text", text: "two" } });
+  assert.deepEqual(a.values().filter((i) => i.kind === "user").map((i) => [i.id, (i as { text: string }).text]), [["user:chat-a:0", "one more"], ["user:chat-a:1", "two"]]);
+  const b = new Transcript("m", "chat-b");
+  assert.equal(b.addPrompt({ kind: "user", id: "casm-1", text: "hi" }), "user:chat-b:0");
+});
+
+test("an explicit effort the model lacks fails the session; Default sends no effort", async (t) => {
+  const { dir, log, track } = await fakeCursor(t);
+  const { readFile } = await import("node:fs/promises");
+  const events: ProviderEvent[] = [];
+  // The fake's "default" model has no effort option.
+  const session = track(cursorProvider().open({ cwd: dir, config: { effort: "high" }, resumeId: null, emit: (e) => events.push(e), askPermission: async () => ({ decision: "deny" }), askQuestion: async () => null }));
+  session.send("hello", "u1", undefined, "t1");
+  await until(() => events.some((e) => e.type === "closed"));
+  assert.match(String((events.find((e) => e.type === "closed") as { error?: string }).error), /no effort "high"/);
+  const sent = (await readFile(log, "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+  assert.ok(!sent.some((m) => m.method === "session/prompt"));
+
+  const plain: ProviderEvent[] = [];
+  const other = track(cursorProvider().open({ cwd: dir, config: { model: "gemini" }, resumeId: null, emit: (e) => plain.push(e), askPermission: async () => ({ decision: "deny" }), askQuestion: async () => null }));
+  other.send("hello", "u2", undefined, "t2");
+  await until(() => plain.some((e) => e.type === "turnEnded"));
+  const after = (await readFile(log, "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+  assert.ok(!after.some((m) => m.method === "session/set_config_option" && m.params.configId === "reasoning_effort"));
+  assert.ok(!plain.some((e) => e.type === "effort"));
 });

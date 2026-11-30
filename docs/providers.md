@@ -462,7 +462,7 @@ options before `acp`. Checked live against cursor-agent 2026.11.22 on Windows
   (`gemini-4-neon`, `claude-opus-5-5`, `default` for Auto) with their effort
   levels (the `thought_level` option). A session applies both with
   `session/set_config_option`; an effort the model doesn't offer fails the
-  session. Older variant ids (`gemini-4-neon[reasoning_effort=high]`) still
+  session, and Default leaves the model's own effort. Older variant ids (`gemini-4-neon[reasoning_effort=high]`) still
   select the model. The chosen model also becomes Cursor's default for later
   sessions, as Cursor's own `/model` does, so an agent without a model runs
   the last one chosen.

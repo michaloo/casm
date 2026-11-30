@@ -137,13 +137,22 @@ export function planEntries(entries: unknown): PlanEntry[] {
 export class Transcript {
   readonly items = new Map<string, Item>();
   private tools = new Map<string, Tool>();
-  private current: { kind: "user" | "assistant" | "reasoning"; id: string; text: string; images?: ImageData[] } | null = null;
+  private current: { kind: "user" | "assistant" | "reasoning"; id: string; messageId?: string; text: string; images?: ImageData[] } | null = null;
   private seq = 0;
   private users = 0;
   private prefix: string;
+  // User messages are `user:<chat id>:<n>`, numbered in chat order: the same in
+  // every replay of that chat and distinct across an agent's chats (/restart),
+  // so a sender recorded live (userMessageId) finds them again.
+  chatId = "";
 
-  constructor(prefix = "m") {
+  constructor(prefix = "m", chatId = "") {
     this.prefix = prefix;
+    this.chatId = chatId;
+  }
+
+  private userId() {
+    return `user:${this.chatId}:${this.users++}`;
   }
 
   // Returns the items that changed, and text appended to a message as a delta.
@@ -157,11 +166,8 @@ export class Transcript {
         const content = rec(update.content);
         // A new message: another kind, or Cursor's message id changed.
         const messageId = str(update.messageId);
-        if (!this.current || this.current.kind !== k || (messageId && !this.current.id.endsWith(`:${messageId}`))) {
-          // User messages are numbered in chat order, the same in every replay,
-          // so a sender recorded live (userMessageId) finds them again.
-          const id = k === "user" ? `user:${this.users++}` : `${this.prefix}${++this.seq}`;
-          this.current = { kind: k, id: `${id}${messageId ? `:${messageId}` : ""}`, text: "" };
+        if (!this.current || this.current.kind !== k || (messageId && this.current.messageId !== messageId)) {
+          this.current = { kind: k, id: k === "user" ? this.userId() : `${this.prefix}${++this.seq}`, ...(messageId ? { messageId } : {}), text: "" };
         }
         const cur = this.current;
         if (content.type === "image" && typeof content.data === "string") {
@@ -215,7 +221,7 @@ export class Transcript {
   // of the chat will give it.
   addPrompt(item: Extract<Item, { kind: "user" }>): string {
     this.add(item);
-    return `user:${this.users++}`;
+    return this.userId();
   }
 
   private put(cur: NonNullable<Transcript["current"]>): Item {
@@ -499,7 +505,7 @@ function dropHistory(sessionId: string) {
 // Loads a chat in a short-lived process and returns its replayed transcript.
 async function loadHistory(sessionId: string, cwd: string, context?: ProviderContext): Promise<Item[]> {
   const acp = new AcpProcess(cwd, context?.env);
-  const transcript = new Transcript("h");
+  const transcript = new Transcript("h", sessionId);
   acp.onNotification = (method, params) => {
     if (method === "session/update") transcript.apply(rec(params.update));
   };
@@ -581,6 +587,7 @@ class CursorSession implements ProviderSession {
     const mcpServers = acpMcpServers(config.mcpServers);
     let result: Rec;
     if (resumeId) {
+      this.transcript.chatId = resumeId;
       this.loading = true;
       try {
         result = await this.acp.request<Rec>("session/load", { sessionId: resumeId, cwd, mcpServers }, START_TIMEOUT_MS);
@@ -594,6 +601,7 @@ class CursorSession implements ProviderSession {
     } else {
       result = await this.acp.request<Rec>("session/new", { cwd, mcpServers }, START_TIMEOUT_MS);
       this.sessionId = String(result.sessionId);
+      this.transcript.chatId = this.sessionId;
     }
     // ACP has no system prompt: the current instructions go with the first
     // prompt after every open, so a resumed chat gets changed ones too.
@@ -626,13 +634,13 @@ class CursorSession implements ProviderSession {
     const model = config.model ? modelName(config.model) : current;
     if (model && model !== current) await set("model", model);
     this.reportModel(model);
+    // Only an explicit effort is applied; without one the model's default
+    // stays inherited (nothing is reported back as the agent's effort).
+    if (!config.effort) return;
     const effort = effortOption(options);
-    if (config.effort && effort && config.effort !== effort.currentValue) {
-      if (!effort.options?.some((o) => o.value === config.effort)) throw new Error(`Cursor's ${model ?? "model"} has no effort "${config.effort}" (available: ${effort.options?.map((o) => o.value).join(", ")})`);
-      await set(effort.id, config.effort);
-    }
-    const applied = effortOption(options)?.currentValue;
-    if (applied) this.opts.emit({ type: "effort", effort: applied });
+    if (!effort?.options?.some((o) => o.value === config.effort))
+      throw new Error(`Cursor's ${model ?? "model"} has no effort "${config.effort}" (available: ${effort?.options?.map((o) => o.value).join(", ") || "none"})`);
+    if (config.effort !== effort.currentValue) await set(effort.id, config.effort);
   }
 
   private reportModel(model: string | undefined) {

@@ -14,6 +14,7 @@ import { providerInstalled } from "./platform.ts";
 import { claudeProvider } from "./providers/claude.ts";
 import { codexProvider } from "./providers/codex.ts";
 import { opencodeProvider } from "./providers/opencode.ts";
+import { cursorProvider } from "./providers/cursor.ts";
 import { piProvider } from "./providers/pi.ts";
 import type { Provider } from "./providers/types.ts";
 
@@ -34,18 +35,21 @@ function readConfig(): { listen?: string; name?: string; peerTimeoutMs?: number;
 }
 
 // Only agents installed on this host are offered. CASM_<NAME>_PATH overrides the binary.
-function installed(bin: string): boolean {
-  return providerInstalled(bin);
+// `name` picks the override when it differs from the program (cursor-agent: CASM_CURSOR_PATH).
+function installed(bin: string, name = bin): boolean {
+  return !!process.env[`CASM_${name.toUpperCase()}_PATH`] || providerInstalled(bin);
 }
 
 function availableProviders(): Provider[] {
-  const all: [string, () => Provider][] = [
+  const all: [string, () => Provider, string?][] = [
     ["claude", claudeProvider],
     ["codex", codexProvider],
     ["pi", piProvider],
     ["opencode", opencodeProvider],
+    // Cursor's CLI installs as `cursor-agent` (and `agent`); CASM_CURSOR_PATH overrides it.
+    ["cursor-agent", cursorProvider, "cursor"],
   ];
-  return all.filter(([bin]) => installed(bin)).map(([, make]) => make());
+  return all.filter(([bin, , name]) => installed(bin, name)).map(([, make]) => make());
 }
 
 export function probeText(s: { reachable: boolean; latencyMs?: number; slow?: boolean; error?: string }): string {

@@ -64,7 +64,7 @@ export function ComposerPickers({ provider, fixedProvider, catalog, model, confi
   }, [catalog, provider, model, mode, effort, effectiveModel]);
   return <div className="pickers" ref={row}>
     <Picker name="Provider" value={provider} label={provider === "pi" ? "pi" : providerNames[provider]} icon={<ProviderIcon provider={provider} />} disabled={fixedProvider}
-      options={(["claude", "codex", "opencode", "pi"] as ProviderId[]).map(id => ({ value: id, label: id === "pi" ? "pi" : providerNames[id] }))} onChange={value => setProvider(value as ProviderId)} />
+      options={(["claude", "codex", "cursor", "opencode", "pi"] as ProviderId[]).map(id => ({ value: id, label: id === "pi" ? "pi" : providerNames[id] }))} onChange={value => setProvider(value as ProviderId)} />
     <Picker name="Model" value={model} label={model ? compactModel(labels.selectedLabel, model) : defaultLabel} prefix={model ? undefined : "Model"} options={modelOptions} onChange={setModel}
       title={[model || "Provider default", selectedModel?.name, selectedModel?.description, labels.sessionTitle].filter(Boolean).join(" · ")} />
     {catalog.modes.length > 1 && <Picker name="Mode" prefix="Mode" value={mode} label={modes.find(item => item.value === mode)?.label ?? "Default"} options={modes} onChange={setMode} />}

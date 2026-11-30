@@ -71,7 +71,8 @@
                           "claude",
                           "codex",
                           "pi",
-                          "opencode"
+                          "opencode",
+                          "cursor"
                         ]
                       },
                       "path": {
@@ -153,7 +154,8 @@
                     "claude",
                     "codex",
                     "pi",
-                    "opencode"
+                    "opencode",
+                    "cursor"
                   ]
                 },
                 "path": {
@@ -331,7 +333,8 @@
                 "claude",
                 "codex",
                 "pi",
-                "opencode"
+                "opencode",
+                "cursor"
               ]
             }
           },
@@ -585,7 +588,8 @@
               "claude",
               "codex",
               "pi",
-              "opencode"
+              "opencode",
+              "cursor"
             ]
           },
           "refresh": {
@@ -815,7 +819,8 @@
                             "claude",
                             "codex",
                             "pi",
-                            "opencode"
+                            "opencode",
+                            "cursor"
                           ]
                         },
                         "config": {
@@ -1038,7 +1043,8 @@
                       "claude",
                       "codex",
                       "pi",
-                      "opencode"
+                      "opencode",
+                      "cursor"
                     ]
                   },
                   "config": {
@@ -1208,7 +1214,8 @@
                       "claude",
                       "codex",
                       "pi",
-                      "opencode"
+                      "opencode",
+                      "cursor"
                     ]
                   },
                   "config": {
@@ -1428,7 +1435,8 @@
                       "claude",
                       "codex",
                       "pi",
-                      "opencode"
+                      "opencode",
+                      "cursor"
                     ]
                   },
                   "config": {
@@ -1596,7 +1604,8 @@
                       "claude",
                       "codex",
                       "pi",
-                      "opencode"
+                      "opencode",
+                      "cursor"
                     ]
                   },
                   "config": {
@@ -1924,7 +1933,8 @@
               "claude",
               "codex",
               "pi",
-              "opencode"
+              "opencode",
+              "cursor"
             ]
           },
           "refresh": {
@@ -1947,7 +1957,8 @@
                     "claude",
                     "codex",
                     "pi",
-                    "opencode"
+                    "opencode",
+                    "cursor"
                   ]
                 },
                 "plan": {
@@ -2037,7 +2048,8 @@
                     "claude",
                     "codex",
                     "pi",
-                    "opencode"
+                    "opencode",
+                    "cursor"
                   ]
                 },
                 "days": {
@@ -3114,7 +3126,8 @@
                     "claude",
                     "codex",
                     "pi",
-                    "opencode"
+                    "opencode",
+                    "cursor"
                   ]
                 },
                 "scope": {
@@ -3206,7 +3219,8 @@
                     "claude",
                     "codex",
                     "pi",
-                    "opencode"
+                    "opencode",
+                    "cursor"
                   ]
                 },
                 "cwd": {
@@ -3435,7 +3449,8 @@
               "claude",
               "codex",
               "pi",
-              "opencode"
+              "opencode",
+              "cursor"
             ]
           },
           "cwd": {
@@ -3644,7 +3659,8 @@
               "claude",
               "codex",
               "pi",
-              "opencode"
+              "opencode",
+              "cursor"
             ]
           },
           "name": {
@@ -3797,7 +3813,8 @@
               "claude",
               "codex",
               "pi",
-              "opencode"
+              "opencode",
+              "cursor"
             ]
           },
           "cwd": {
@@ -4066,7 +4083,8 @@
               "claude",
               "codex",
               "pi",
-              "opencode"
+              "opencode",
+              "cursor"
             ]
           },
           "cwd": {
@@ -9375,7 +9393,8 @@
                 "claude",
                 "codex",
                 "pi",
-                "opencode"
+                "opencode",
+                "cursor"
               ]
             },
             "cwd": {
@@ -9652,7 +9671,8 @@
                 "claude",
                 "codex",
                 "pi",
-                "opencode"
+                "opencode",
+                "cursor"
               ]
             },
             "plan": {
@@ -9818,7 +9838,8 @@
                         "claude",
                         "codex",
                         "pi",
-                        "opencode"
+                        "opencode",
+                        "cursor"
                       ]
                     },
                     "config": {

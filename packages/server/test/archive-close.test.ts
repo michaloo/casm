@@ -72,7 +72,7 @@ if (process.argv.includes('serve')) {
 }
 `;
 
-const VARIABLES: Record<ProviderId, string> = { claude: "CASM_CLAUDE_PATH", codex: "CASM_CODEX_PATH", pi: "CASM_PI_PATH", opencode: "CASM_OPENCODE_PATH" };
+const VARIABLES: Record<ProviderId, string> = { claude: "CASM_CLAUDE_PATH", codex: "CASM_CODEX_PATH", pi: "CASM_PI_PATH", opencode: "CASM_OPENCODE_PATH", cursor: "CASM_CURSOR_PATH" };
 
 function alive(pid: number) {
   try {

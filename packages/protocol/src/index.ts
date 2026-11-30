@@ -11,7 +11,7 @@ export const PROTOCOL_VERSION = 1;
 // ---------------------------------------------------------------------------
 // Domain
 
-export const ProviderId = z.enum(["claude", "codex", "pi", "opencode"]);
+export const ProviderId = z.enum(["claude", "codex", "pi", "opencode", "cursor"]);
 export type ProviderId = z.infer<typeof ProviderId>;
 
 // A hand-picked folder. `group` is only a visual grouping label for clients.

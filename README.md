@@ -13,7 +13,7 @@ machine and its peers. It does not impose a workflow.
 ## Quick start
 
 You need Linux, macOS or Windows, Node.js 24+ and at least one coding agent CLI
-installed and signed in: `claude`, `codex`, `opencode` or `pi`.
+installed and signed in: `claude`, `codex`, `opencode`, `pi` or `cursor-agent`.
 
 Native Windows support is experimental; see [Windows setup and limitations](docs/windows.md).
 
@@ -104,6 +104,7 @@ to it there first.
 | Codex | `codex` CLI, logged in | `codex app-server` |
 | OpenCode | `opencode` with a configured model provider | `opencode serve` on loopback |
 | pi | `pi` with a configured model provider | `pi --mode rpc` |
+| Cursor | `cursor-agent` CLI, logged in (`cursor-agent login`) | `cursor-agent acp` |
 
 `casm limits` covers Claude Code and Codex. OpenCode and pi can use local
 models. pi has no permission system, so its tools run without asking.

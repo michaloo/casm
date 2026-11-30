@@ -172,7 +172,7 @@ casm run --project p [--cwd dir] [--provider claude] [--name n] [--model m] [--m
 Creates an agent and sends it the first prompt. Prints the new agent's ID, or
 with `--wait`, its reply.
 
-- `--provider`: `claude` (default), `codex`, `opencode` or `pi`.
+- `--provider`: `claude` (default), `codex`, `opencode`, `pi` or `cursor`.
 - `--model`, `--mode`: as listed by `casm models`; `--mode` is the provider's
   permission mode (Claude: `default`, `acceptEdits`, `plan`, `auto`,
   `bypassPermissions`).

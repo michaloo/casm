@@ -24,6 +24,7 @@ These are the intended semantics. The Codex reset gap below remains deferred.
 | Claude | Loaded native settings and the installed SDK/headless defaults. This differs from explicitly selecting Claude's manual `default` mode. |
 | OpenCode | Its configured default primary agent; the stock default is Build. CASM does not inject permission rules. |
 | pi | Enabled tools run with the process user's permissions unless an extension or external isolation adds restrictions. CASM adds no permission gate. |
+| Cursor | Cursor's own CLI configuration (`~/.cursor/cli-config.json` permissions and allowlist) and its default `agent` mode. Anything that needs approval reaches CASM as a permission request. |
 
 The CLI omits mode unless `--mode` is supplied. The PWA retains composer
 settings when entering a new-agent view; a new agent does not necessarily begin
@@ -51,6 +52,7 @@ See [Claude mode selection](https://code.claude.com/docs/en/permission-modes#whi
 | OpenCode `build` | Selects the Build agent and its effective allow/ask/deny rules. |
 | OpenCode `plan` | Selects the Plan agent. Stock 1.19.0 denies ordinary edits but permits plan-file edits; native user rules can override defaults. |
 | pi | No permission modes in the catalog. Extensions can provide their own dialogs. |
+| Cursor `agent` / `plan` / `ask` | Cursor's modes: full tool access with approvals, read-only planning, and questions without edits or commands. |
 
 Source mappings: [Codex](../packages/server/src/providers/codex.ts),
 [Claude](../packages/server/src/providers/claude.ts),

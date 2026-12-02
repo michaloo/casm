@@ -7,7 +7,7 @@ import type { ProviderContext } from "./providers/types.ts";
 import type { HistorySupplement } from "./history-supplements.ts";
 import type { Agent, AgentConfig, AgentParent, MessageSender, ImageData, Project, ProviderId, ProviderLimits, Schedule } from "@casm/protocol";
 
-export type StoredAgent = Omit<Agent, "status" | "deferred" | "pending">;
+export type StoredAgent = Omit<Agent, "status" | "deferred" | "pending"> & { titlePending: boolean };
 
 export type PendingReason = "queued" | "limit" | "failed";
 
@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS agents (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
+  title_pending INTEGER NOT NULL DEFAULT 0,
   provider TEXT NOT NULL,
   cwd TEXT NOT NULL,
   config TEXT NOT NULL DEFAULT '{}',
@@ -204,6 +205,7 @@ function toAgent(r: Row): StoredAgent {
     id: r.id as string,
     projectId: r.project_id as string,
     name: r.name as string,
+    titlePending: r.title_pending === 1,
     provider: r.provider as ProviderId,
     cwd: r.cwd as string,
     config: JSON.parse(r.config as string),
@@ -228,6 +230,7 @@ export class Store {
     this.db.exec(SCHEMA);
     this.addColumn("past_sessions", "reader_context", "TEXT");
     this.addColumn("agents", "effective_model", "TEXT");
+    this.addColumn("agents", "title_pending", "INTEGER NOT NULL DEFAULT 0");
     this.addColumn("pending", "sender", "TEXT");
     this.addColumn("tokens", "last_used_at", "TEXT");
     // casm's own MCP tools (config.casmTools) are gone; agents use the casm CLI.
@@ -306,6 +309,7 @@ export class Store {
   createAgent(a: {
     projectId: string;
     name: string;
+    titlePending?: boolean;
     provider: ProviderId;
     cwd: string;
     config: AgentConfig;
@@ -316,13 +320,14 @@ export class Store {
     const t = now();
     this.db
       .prepare(
-        `INSERT INTO agents (id, project_id, name, provider, cwd, config, parent, tags, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO agents (id, project_id, name, title_pending, provider, cwd, config, parent, tags, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
         a.projectId,
         a.name,
+        a.titlePending ? 1 : 0,
         a.provider,
         a.cwd,
         JSON.stringify(a.config),
@@ -348,7 +353,7 @@ export class Store {
   ): StoredAgent | undefined {
     const sets: string[] = ["updated_at = ?"];
     const vals: (string | null)[] = [now()];
-    if (patch.name !== undefined) (sets.push("name = ?"), vals.push(patch.name));
+    if (patch.name !== undefined) (sets.push("name = ?", "title_pending = 0"), vals.push(patch.name));
     if (patch.projectId !== undefined) (sets.push("project_id = ?"), vals.push(patch.projectId));
     if (patch.config !== undefined) (sets.push("config = ?"), vals.push(JSON.stringify(patch.config)));
     if (patch.tags !== undefined) (sets.push("tags = ?"), vals.push(JSON.stringify(patch.tags)));
@@ -357,6 +362,11 @@ export class Store {
     if (patch.effectiveModel !== undefined) (sets.push("effective_model = ?"), vals.push(patch.effectiveModel));
     this.db.prepare(`UPDATE agents SET ${sets.join(", ")} WHERE id = ?`).run(...vals, id);
     return this.getAgent(id);
+  }
+
+  finishAutoTitle(id: string, title?: string): boolean {
+    return this.db.prepare(`UPDATE agents SET name = COALESCE(?, name), title_pending = 0
+      WHERE id = ? AND title_pending = 1 AND archived_at IS NULL`).run(title ?? null, id).changes > 0;
   }
 
   deleteAgent(id: string): boolean {

@@ -10,7 +10,8 @@ the web client, a background service and a second machine.
   [Claude Code](https://code.claude.com/docs) (`claude`),
   [Codex](https://developers.openai.com/codex) (`codex`),
   [OpenCode](https://opencode.ai) (`opencode`) or
-  [pi](https://github.com/earendil-works/pi) (`pi`). casm offers only the
+  [pi](https://github.com/earendil-works/pi) (`pi`) or
+  [Cursor CLI](https://cursor.com/docs/cli/overview) (`cursor-agent`). casm offers only the
   ones it finds on `PATH`.
 - To use casm from other machines or a phone: a private network between them
   (a VPN, a tunnel or your LAN), and HTTPS if you want notifications. See

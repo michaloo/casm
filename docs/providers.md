@@ -9,35 +9,36 @@ the provider's own source or protocol at the installed versions:
 | Codex | codex-cli 0.160.1 | Installed `app-server generate-ts`; local [openai/codex] source `9d3ae38` for implementation details | `providers/codex.ts`, `codex-reviews.ts` |
 | OpenCode | 1.19.0 | [anomalyco/opencode] `v1.19.0`, `packages/opencode/src` | `providers/opencode.ts`, `opencode-plugin.ts` |
 | pi | 1.1.0 | [earendil-works/pi] `v1.1.0`, `packages/coding-agent` | `providers/pi.ts`, `pi-extension.ts` |
+| Cursor | cursor-agent 2026.11.22 | [Cursor ACP] docs and the installed CLI bundle (closed source) | `providers/cursor.ts` |
 
 ✓ casm supports it · **partial** something is missing (explained) · ✗ the provider
 lacks it · **gap** the provider supports it, casm doesn't yet. Provider paths
 below are relative to the source roots in the table; casm paths to
 `packages/server/src/`.
 
-| Feature | Claude | Codex | OpenCode | pi |
-|---|---|---|---|---|
-| Start, resume, history | ✓ | ✓ | ✓ | ✓ |
-| Streaming text | ✓ | ✓ | ✓ | ✓ |
-| Thinking | ✓ | ✓ | ✓ | ✓ |
-| Interrupt | ✓ | ✓ | ✓ | ✓ |
-| Steer into a running turn | ✓ | ✓ | ✓ | ✓ |
-| Permissions + modes | ✓ | ✓ | ✓ | ✗ |
-| Questions | ✓ | ✓ (blocking and nonblocking) | ✓ | ✓ (extension dialogs) |
-| Subagents (live + transcript) | ✓ | ✓ | ✓ | ✗ |
-| User shell commands | ✓ | ✓ | ✓ | ✓ |
-| Slash commands and skills | ✓ | ✓ | ✓ | ✓ |
-| MCP status / reconnect / toggle | ✓ / ✓ / ✓ | ✓ / all only / **gap** | ✓ / ✓ / ✓ | ✓ / ✓ / **partial** |
-| Per-agent MCP servers | ✓ | ✓ | **partial** | ✓ |
-| Model catalog | ✓ | ✓ | ✓ | ✓ |
-| Effective model | ✓ | ✓ | ✓ | ✓ |
-| Account limits | ✓ | ✓ | ✗ | ✗ |
-| Context usage | ✓ | ✓ | ✓ | ✓ |
-| Cost per day (estimated) | ✗ | ✗ | ✓ | ✓ |
-| Local models | **partial** | **gap** | ✓ | ✓ |
-| Images in / out | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ |
-| Plan mode | **partial** | ✓ (including plan text deltas) | ✓ (plan agent) | ✗ |
-| Background jobs wake the agent | ✓ | **partial** | ✓ | ✓ (extensions) |
+| Feature | Claude | Codex | OpenCode | pi | Cursor |
+|---|---|---|---|---|---|
+| Start, resume, history | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Streaming text | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Thinking | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Interrupt | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Steer into a running turn | ✓ | ✓ | ✓ | ✓ | **partial** (next native turn) |
+| Permissions + modes | ✓ | ✓ | ✓ | ✗ | ✓ |
+| Questions | ✓ | ✓ (blocking and nonblocking) | ✓ | ✓ (extension dialogs) | ✓ (select only) |
+| Subagents (live + transcript) | ✓ | ✓ | ✓ | ✗ | **gap** |
+| User shell commands | ✓ | ✓ | ✓ | ✓ | **partial** (run by casm) |
+| Slash commands and skills | ✓ | ✓ | ✓ | ✓ | ✓ |
+| MCP status / reconnect / toggle | ✓ / ✓ / ✓ | ✓ / all only / **gap** | ✓ / ✓ / ✓ | ✓ / ✓ / **partial** | ✗ / ✗ / ✗ |
+| Per-agent MCP servers | ✓ | ✓ | **partial** | ✓ | ✓ |
+| Model catalog | ✓ | ✓ | ✓ | ✓ | ✓ (with efforts) |
+| Effective model | ✓ | ✓ | ✓ | ✓ | **partial** |
+| Account limits | ✓ | ✓ | ✗ | ✗ | ✗ |
+| Context usage | ✓ | ✓ | ✓ | ✓ | ✗ |
+| Cost per day (estimated) | ✗ | ✗ | ✓ | ✓ | ✗ |
+| Local models | **partial** | **gap** | ✓ | ✓ | ✗ |
+| Images in / out | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✓ | ✓ / ✗ |
+| Plan mode | **partial** | ✓ (including plan text deltas) | ✓ (plan agent) | ✗ | ✓ (plan mode, plan approval) |
+| Background jobs wake the agent | ✓ | **partial** | ✓ | ✓ (extensions) | ✗ |
 
 A supported feature here does not imply every upstream event or field is consumed.
 
@@ -427,6 +428,57 @@ casm uses the host's OpenCode install and credentials (`~/.local/share/opencode`
   It prints a URL and a code to enter in a browser. The `openai/*` models then
   appear in casm's OpenCode catalog once it is refreshed (the web model
   picker's refresh, or `provider.catalog` with `refresh: true`).
+
+## Cursor
+
+casm drives the Cursor CLI through its [Agent Client Protocol][Cursor ACP]
+server: `cursor-agent acp`, one process per open agent, JSON-RPC 2.0 over
+stdio. Sign in once on the host with `cursor-agent login` (or give the agent
+`CURSOR_API_KEY` in its env); casm never handles the credentials.
+`CASM_CURSOR_PATH` overrides the binary, `CASM_CURSOR_ARGS` adds global
+options before `acp`. Checked live against cursor-agent 2026.11.22 on Windows
+(new chat, tool call with a permission request, `session/load` replay).
+
+- Start, resume, history: `session/new` / `session/load`; the native id is
+  Cursor's chat id (`cursor-agent --resume <id>` opens the same chat). History
+  of an agent that isn't open loads the chat in a short-lived process and reads
+  the replayed `session/update` notifications (cached 30 s for paging); an open
+  agent serves its own transcript.
+- Streaming and thinking: `agent_message_chunk`, `agent_thought_chunk`.
+- Interrupt: `session/cancel`.
+- Steer **partial**: ACP has no steering. A message steered into a turn waits
+  in the adapter and runs as the next native turn within the same casm turn;
+  if the turn ends or is stopped first, it goes back to casm's queue
+  (`sendFailed`).
+- Permissions: `session/request_permission` with Cursor's own options (allow
+  once, allow always, reject). A one-time allow never picks "always". Modes are
+  Cursor's `agent`, `plan` and `ask` (`session/set_mode`); an explicit mode
+  Cursor doesn't offer fails the session instead of running in another one.
+  Plan mode's `cursor/create_plan` is an approval card.
+- Questions: `cursor/ask_question` (options only, single or multiple choice).
+- Models and effort: casm asks for Cursor's parameterized model picker
+  (`clientCapabilities._meta.parameterizedModelPicker`), so the catalog
+  (`cursor/list_available_models`, no session needed) lists models by name
+  (`gemini-4-neon`, `claude-opus-5-5`, `default` for Auto) with their effort
+  levels (the `thought_level` option). A session applies both with
+  `session/set_config_option`; an effort the model doesn't offer fails the
+  session, and Default leaves the model's own effort. Older variant ids (`gemini-4-neon[reasoning_effort=high]`) still
+  select the model. The chosen model also becomes Cursor's default for later
+  sessions, as Cursor's own `/model` does, so an agent without a model runs
+  the last one chosen.
+- Instructions: ACP has no system prompt. The host and agent instructions go
+  with the first prompt after the agent opens (new or resumed chat) inside
+  `<casm-context>`, which history strips. Cursor also reads the project's `AGENTS.md` and rules itself.
+- User shell commands **partial**: ACP has none. casm runs the command in the
+  agent's folder and gives the output to the model with the next prompt.
+- Per-agent MCP servers: `config.mcpServers` go to `session/new` and
+  `session/load` (stdio, HTTP and SSE).
+- Slash commands: from `available_commands_update`, per folder.
+- Not supported: MCP status and controls (no ACP method), account limits,
+  context usage and cost (Cursor sends no usage updates), subagents
+  (`cursor/task` is not mapped yet), background wake-ups, image output.
+
+[Cursor ACP]: https://cursor.com/docs/cli/acp
 
 ## Newer upstream
 

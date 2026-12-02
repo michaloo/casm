@@ -35,12 +35,13 @@ test("same-server/project nesting preserves selectable rows and excludes unrelat
   await page.goto("/");
   await page.getByLabel("Server token").fill(readFileSync(`${testHome}/web-token`, "utf8"));
   await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: /Show \d+ more chats/ }).click();
   for (let i = 0; i < 8; i++) {
     const name = `Agent ${String(i).padStart(2, "0")}`;
     const row = page.getByRole("button", { name: new RegExp(name) });
     await expect(row).toHaveAttribute("data-depth", String(i === 1 ? 1 : i === 2 ? 2 : 0));
     await expect(row.locator(".provider-icon")).toHaveCount(1);
-    await expect(row.locator(".agent-model")).toHaveCount(1);
+    await expect(row.locator(".agent-model")).toHaveCount(0);
     await row.click();
     await expect(page.locator("main header strong")).toHaveText(name);
   }

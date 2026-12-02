@@ -208,6 +208,10 @@ const catalogs: Record<ProviderId, Catalog> = {
     models: [{ id: "anthropic/claude-sonnet-5-5", name: "Claude Sonnet 5.5", isDefault: true }, { id: "openai/gpt-5.5", name: "GPT-5.5" }],
     modes: [],
   },
+  cursor: {
+    models: [{ id: "auto", name: "Auto", isDefault: true }, { id: "gemini-3.1-pro", name: "Gemini 3.1 Pro" }],
+    modes: [{ id: "agent", name: "Agent" }, { id: "plan", name: "Plan" }, { id: "ask", name: "Ask" }],
+  },
 };
 
 const resetIn = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();

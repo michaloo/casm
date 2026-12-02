@@ -71,7 +71,8 @@
                           "claude",
                           "codex",
                           "pi",
-                          "opencode"
+                          "opencode",
+                          "cursor"
                         ]
                       },
                       "path": {
@@ -153,7 +154,8 @@
                     "claude",
                     "codex",
                     "pi",
-                    "opencode"
+                    "opencode",
+                    "cursor"
                   ]
                 },
                 "path": {
@@ -331,8 +333,15 @@
                 "claude",
                 "codex",
                 "pi",
-                "opencode"
+                "opencode",
+                "cursor"
               ]
+            }
+          },
+          "projectRoots": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         },
@@ -579,7 +588,8 @@
               "claude",
               "codex",
               "pi",
-              "opencode"
+              "opencode",
+              "cursor"
             ]
           },
           "refresh": {
@@ -641,6 +651,39 @@
               "required": [
                 "id"
               ]
+            }
+          },
+          "defaults": {
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string"
+              },
+              "effort": {
+                "type": "string"
+              },
+              "systemPrompt": {
+                "type": "string"
+              },
+              "mcpServers": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "env": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
             }
           }
         },
@@ -776,7 +819,8 @@
                             "claude",
                             "codex",
                             "pi",
-                            "opencode"
+                            "opencode",
+                            "cursor"
                           ]
                         },
                         "config": {
@@ -999,7 +1043,8 @@
                       "claude",
                       "codex",
                       "pi",
-                      "opencode"
+                      "opencode",
+                      "cursor"
                     ]
                   },
                   "config": {
@@ -1169,7 +1214,8 @@
                       "claude",
                       "codex",
                       "pi",
-                      "opencode"
+                      "opencode",
+                      "cursor"
                     ]
                   },
                   "config": {
@@ -1389,7 +1435,8 @@
                       "claude",
                       "codex",
                       "pi",
-                      "opencode"
+                      "opencode",
+                      "cursor"
                     ]
                   },
                   "config": {
@@ -1557,7 +1604,8 @@
                       "claude",
                       "codex",
                       "pi",
-                      "opencode"
+                      "opencode",
+                      "cursor"
                     ]
                   },
                   "config": {
@@ -1885,7 +1933,8 @@
               "claude",
               "codex",
               "pi",
-              "opencode"
+              "opencode",
+              "cursor"
             ]
           },
           "refresh": {
@@ -1908,7 +1957,8 @@
                     "claude",
                     "codex",
                     "pi",
-                    "opencode"
+                    "opencode",
+                    "cursor"
                   ]
                 },
                 "plan": {
@@ -1998,7 +2048,8 @@
                     "claude",
                     "codex",
                     "pi",
-                    "opencode"
+                    "opencode",
+                    "cursor"
                   ]
                 },
                 "days": {
@@ -2103,6 +2154,34 @@
         ]
       }
     },
+    "fs.openOnHost": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      }
+    },
     "fs.read": {
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2125,6 +2204,9 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "openOnHost": {
+            "type": "boolean"
+          },
           "path": {
             "type": "string"
           },
@@ -2171,6 +2253,64 @@
           "binary",
           "truncated",
           "content"
+        ]
+      }
+    },
+    "fs.list": {
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "file",
+                    "dir",
+                    "other"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "path",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "path",
+          "truncated",
+          "entries"
         ]
       }
     },
@@ -2986,7 +3126,8 @@
                     "claude",
                     "codex",
                     "pi",
-                    "opencode"
+                    "opencode",
+                    "cursor"
                   ]
                 },
                 "scope": {
@@ -3078,7 +3219,8 @@
                     "claude",
                     "codex",
                     "pi",
-                    "opencode"
+                    "opencode",
+                    "cursor"
                   ]
                 },
                 "cwd": {
@@ -3307,7 +3449,8 @@
               "claude",
               "codex",
               "pi",
-              "opencode"
+              "opencode",
+              "cursor"
             ]
           },
           "cwd": {
@@ -3516,11 +3659,15 @@
               "claude",
               "codex",
               "pi",
-              "opencode"
+              "opencode",
+              "cursor"
             ]
           },
           "name": {
             "type": "string"
+          },
+          "autoTitle": {
+            "type": "boolean"
           },
           "config": {
             "type": "object",
@@ -3666,7 +3813,8 @@
               "claude",
               "codex",
               "pi",
-              "opencode"
+              "opencode",
+              "cursor"
             ]
           },
           "cwd": {
@@ -3935,7 +4083,8 @@
               "claude",
               "codex",
               "pi",
-              "opencode"
+              "opencode",
+              "cursor"
             ]
           },
           "cwd": {
@@ -9244,7 +9393,8 @@
                 "claude",
                 "codex",
                 "pi",
-                "opencode"
+                "opencode",
+                "cursor"
               ]
             },
             "cwd": {
@@ -9521,7 +9671,8 @@
                 "claude",
                 "codex",
                 "pi",
-                "opencode"
+                "opencode",
+                "cursor"
               ]
             },
             "plan": {
@@ -9687,7 +9838,8 @@
                         "claude",
                         "codex",
                         "pi",
-                        "opencode"
+                        "opencode",
+                        "cursor"
                       ]
                     },
                     "config": {

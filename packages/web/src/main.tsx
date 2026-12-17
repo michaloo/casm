@@ -41,8 +41,8 @@ import { schedulesChanged } from "./project-schedules";
 import { AgentActivity } from "./agent-activity-view";
 import { AgentSummary } from "./agent-summary";
 import { waitingAgents } from "./attention";
-import { agentHierarchy } from "./agent-hierarchy";
-import { agentActivity, lastMessageTime, recentProjectAgents } from "./recent-agents";
+import { agentHierarchy, filterAgentHierarchy } from "./agent-hierarchy";
+import { agentActivity, lastMessageTime, recentProjectAgents, RECENT_AGENT_COUNT } from "./recent-agents";
 import { agentStatus } from "./agent-activity";
 import { ChatOptions } from "./chat-options";
 import { readSignals, saveSignals, signalKey, observeSignal, liveSignal, sampleSignal, type ChatSignals } from "./chat-signals";
@@ -1299,16 +1299,25 @@ function App() {
                 .map((p) => {
                   const expanded = projectExpanded(collapsed, h.id, p.id, selection);
                   const pinned = !!(selection?.id && selection.host === h.id && selection.project === p.id);
-                  const projectAgents = attentionOnly ? h.agents.filter(a => needsAttention(h, a)) : h.agents;
                   const activity = (a: Agent) => agentActivity(a, signals[signalKey(h.serverId ?? h.id, a.id)]?.messageAt);
-                  const agents = agentHierarchy(projectAgents, p.id, h.serverId, appearance.recentFirst ? activity : null);
-                  if (attentionOnly && !agents.length) return null;
+                  const hierarchy = agentHierarchy(h.agents, p.id, h.serverId, appearance.recentFirst ? activity : null);
+                  const attentionIds = attentionOnly
+                    ? new Set(hierarchy.filter(({ agent }) => needsAttention(h, agent)).map(({ agent }) => agent.id))
+                    : undefined;
+                  if (attentionIds?.size === 0) return null;
+                  const agents = attentionIds ? filterAgentHierarchy(hierarchy, a => attentionIds.has(a.id)) : hierarchy;
+                  const count = attentionIds?.size ?? agents.length;
                   const listKey = projectKey(h.id, p.id);
                   const showAll = fullProjects.has(listKey);
-                  const recent = expanded && !attentionOnly
-                    ? recentProjectAgents(projectAgents, p.id, pinned ? selection?.id : undefined, activity) : [];
-                  const hidden = attentionOnly ? 0 : agents.length - recent.length;
-                  const rows = showAll || !hidden ? agents : agentHierarchy(recent, p.id, h.serverId, activity);
+                  let preview = agents;
+                  if (expanded && !attentionOnly && agents.length > RECENT_AGENT_COUNT) {
+                    const recent = recentProjectAgents(h.agents, p.id, pinned ? selection?.id : undefined, activity);
+                    const recentIds = new Set(recent.map(a => a.id));
+                    const recentHierarchy = appearance.recentFirst ? hierarchy : agentHierarchy(h.agents, p.id, h.serverId, activity);
+                    preview = filterAgentHierarchy(recentHierarchy, a => recentIds.has(a.id));
+                  }
+                  const hidden = agents.length - preview.length;
+                  const rows = showAll || !hidden ? agents : preview;
                   return (
                   <div key={p.id} className="project-group">
                     {/* The whole row folds; + starts a new agent, ⋯ opens the project modal. */}
@@ -1321,7 +1330,7 @@ function App() {
                       onClick={() => toggleProject(h.id, p.id)}>
                       <ChevronGlyph />
                       <span className="project-name">{p.name}</span>
-                      {!expanded && agents.length > 0 && <span className="project-count" aria-hidden="true">{agents.length}</span>}
+                      {!expanded && count > 0 && <span className="project-count" aria-hidden="true">{count}</span>}
                     </button>
                     <button type="button" className="row-more row-add" disabled={!online}
                       aria-label={`New agent in ${p.name}`} title={online ? "New agent" : offlineNote}

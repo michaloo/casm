@@ -5,6 +5,21 @@ export type AgentHierarchyRow = { agent: Agent; depth: number };
 const compare = (a: Agent, b: Agent) =>
   a.name.localeCompare(b.name) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
+/** Keep matching rows and their ancestors in the existing tree order. */
+export function filterAgentHierarchy(rows: readonly AgentHierarchyRow[], matches: (agent: Agent) => boolean): AgentHierarchyRow[] {
+  const included = new Set<string>();
+  const path: string[] = [];
+  for (const { agent, depth } of rows) {
+    path.length = depth;
+    if (matches(agent)) {
+      included.add(agent.id);
+      for (let i = depth - 1; i >= 0 && !included.has(path[i]); i--) included.add(path[i]);
+    }
+    path.push(agent.id);
+  }
+  return rows.filter(({ agent }) => included.has(agent.id));
+}
+
 /** Flatten only visible, same-server/project relationships. Each agent appears once. */
 export function agentHierarchy(agents: readonly Agent[], projectId: string, serverId: string | null | undefined, activity: ChatActivity | null = agentActivity): AgentHierarchyRow[] {
   const visible = agents.filter((agent) => agent.projectId === projectId && !agent.archivedAt).sort(compare);

@@ -56,6 +56,7 @@ import { NewAgentKeys, NewAgentWelcome } from "./new-agent";
 import { SignOut } from "./sign-out";
 import { DeviceSettings } from "./device-settings";
 import { readChatMemory, recentChats, writeChatMemory, type ChatMemory } from "./chat-memory";
+import { readChatWidth, writeChatWidth } from "./chat-width";
 import { FindBar, FindGlyph, findPattern, revealMatch, useFindHighlights, type FindState } from "./find-in-chat";
 import { pageAround, shownIndex, showPage, windowNewer, windowOlder, WINDOW_PAGE } from "./find-window";
 import "./fonts/fonts.css";
@@ -220,6 +221,7 @@ function App() {
   const rowNotes = useRef(new Map<string, string>()).current;
   const [sidebar, showSidebar] = useState(false);
   const [chatMemory, setChatMemory] = useState<ChatMemory>(() => readChatMemory(localStorage));
+  const [chatWidth, setChatWidth] = useState(() => readChatWidth(localStorage));
   const [viewportDebug, setViewportDebug] = useState(false);
   const [collapsed, setCollapsed] = useState<CollapsedProjects>(() => readCollapsed(localStorage));
   const toggleProject = (host: string, project: string) => {
@@ -1085,7 +1087,8 @@ function App() {
             {online ? fresh ? "Connected" : "Syncing…" : "Offline · reconnecting…"}
           </span>
           {viewportDebug && <ViewportDebug close={() => setViewportDebug(false)} />}
-          <DeviceSettings memory={chatMemory} change={(value) => { writeChatMemory(localStorage, value); setChatMemory(value); }} />
+          <DeviceSettings memory={chatMemory} change={(value) => { writeChatMemory(localStorage, value); setChatMemory(value); }}
+            chatWidth={chatWidth} changeChatWidth={(value) => { writeChatWidth(localStorage, value); setChatWidth(value); }} />
           <SignOut host={hosts.find((h) => !h.id)?.name ?? ""} signOut={() => {
             localStorage.removeItem("casm.token");
             void cache.current?.clear();
@@ -1093,7 +1096,7 @@ function App() {
           }} />
         </footer>
       </aside>
-      <main className={`chat${starting ? " start" : ""}`}>
+      <main className={`chat${starting ? " start" : ""}`} data-chat-width={chatWidth}>
         <header>
           <button type="button" className="mobile icon-button" aria-label="Agents" title="Agents" onClick={() => showSidebar(true)}>
             <span className="menu-glyph" aria-hidden="true" />
@@ -1564,8 +1567,12 @@ function Transcript({
     box.current.addEventListener("scroll", settle, { capture: true, passive: true });
     // Some re-layouts (a streamed row replaced by its final item, rows above
     // resizing) change no observed box and fire no scroll; any DOM change does.
-    const mutated = new MutationObserver(() => stick());
+    const mutated = new MutationObserver((records) => {
+      if (records.some((record) => record.target === chatEl)) gutter();
+      stick();
+    });
     if (el) mutated.observe(el, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["style"] });
+    if (chatEl) mutated.observe(chatEl, { attributes: true, attributeFilter: ["data-chat-width"] });
     const wrapper = box.current;
     const times = (swipe.current = swipeTimes(wrapper));
     return () => {

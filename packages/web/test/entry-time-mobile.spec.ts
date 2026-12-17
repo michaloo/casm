@@ -20,6 +20,7 @@ const box = async (page: Page, selector: string) => (await page.locator(selector
 for (const scheme of ["light", "dark"] as const) {
   test(`entry times sit in the left gutter on hover and focus at 1440 ${scheme}`, async ({ page, isMobile }, info) => {
     test.skip(isMobile, "touch has no hover");
+    await page.addInitScript(() => localStorage.setItem("casm.chat-width", "classic"));
     await page.emulateMedia({ colorScheme: scheme });
     await open(page);
     const entry = page.locator(".entry:has(> .item.assistant)").last();
@@ -107,14 +108,19 @@ test("tool rows show start, finish and duration; touch hides entry times at 375"
   }
   const tool = page.locator(".entry:has(> .item.tool)").last();
   const time = tool.locator(".entry-time");
+  await expect(page.locator("main.chat")).toHaveAttribute("data-gutter", "wide");
   await expect(time).toHaveAttribute("title", /^started \d\d:\d\d:\d\d · finished \d\d:\d\d:\d\d · took \d+s$/);
   await tool.hover();
   await expect(time).toHaveCSS("opacity", "1");
+  const timestamp = (await time.boundingBox())!;
+  const summary = (await tool.locator("summary").boundingBox())!;
+  expect(timestamp.x + timestamp.width).toBeLessThan(summary.x);
   await page.screenshot({ path: `/tmp/cb-shots/entry-tool-1440.png` });
 });
 
 test("permission cards are dated in the same gutter", async ({ page, isMobile }) => {
   test.skip(isMobile, "touch has no hover");
+  await page.addInitScript(() => localStorage.setItem("casm.chat-width", "classic"));
   await open(page);
   await page.getByLabel("Message").fill("permission");
   await page.getByLabel("Message").press("Enter");

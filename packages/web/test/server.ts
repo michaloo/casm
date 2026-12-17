@@ -150,6 +150,7 @@ const provider: Provider = {
           const reply: Item = {
             kind: "assistant",
             id: `reply-${++seq}`,
+            at: new Date().toISOString(),
             text: `echo: ${text}`,
           };
           histories.set(sessionId, [

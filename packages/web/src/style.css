@@ -590,16 +590,20 @@ footer > span:not(.error):before {
 }
 .chat {
   --composer-overlap: 16px;
-  /* One column for transcript rows, the status row and the composer: the
-     same measure (70ch of the 15px transcript text) and the same gutters. */
-  --chat-measure: 630px;
-  --chat-gutters: 48px;
+  /* The transcript, status row and composer share a measure and gutters. */
+  --chat-measure: 100%;
+  /* Leave room for timestamps by the column on desktop. */
+  --chat-gutters: var(--desktop-chat-gutters, clamp(48px, calc(40vw - 280px), 168px));
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: var(--bg);
+}
+.chat[data-chat-width="classic"] {
+  --chat-measure: 630px;
+  --desktop-chat-gutters: 48px;
 }
 .chat > header {
   background: color-mix(in srgb, var(--surface) 70%, var(--bg));
@@ -3141,6 +3145,7 @@ nav .host-meter:hover .host-meter-bar { background: color-mix(in srgb, var(--lin
 /* Temporary viewport diagnostics (viewport-debug.tsx). */
 .viewport-debug { position: fixed; top: calc(env(safe-area-inset-top) + 8px); left: 8px; right: 8px; z-index: 100; margin: 0; padding: 10px; border-radius: 10px; background: rgba(0,0,0,.85); color: #fff; font: 11px/1.45 ui-monospace, monospace; white-space: pre-wrap; }
 /* This device: per-browser settings, next to Sign out. */
+.device-dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }
 .device-dialog fieldset { display: grid; gap: 6px; margin: 4px 0 18px; padding: 0; border: 0; }
 .device-dialog legend { margin-bottom: 8px; padding: 0; font-weight: 600; }
 .device-dialog label { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
